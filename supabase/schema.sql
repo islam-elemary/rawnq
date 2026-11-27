@@ -1,0 +1,102 @@
+-- رونق | RAWNQ — قاعدة البيانات
+-- شغّل هذا الملف مرة واحدة في Supabase > SQL Editor
+
+create table if not exists settings (
+  id int primary key default 1 check (id = 1),
+  exchange_rate numeric not null default 50,        -- سعر صرف عملة المورد إلى الجنيه
+  fx_buffer numeric not null default 0.04,          -- هامش أمان سعر الصرف
+  intl_shipping_per_item numeric not null default 0,-- الشحن الدولي لكل قطعة (جنيه)
+  customs_pct numeric not null default 0,           -- الجمارك والضرائب كنسبة من التكلفة
+  packaging_per_item numeric not null default 0,    -- التغليف لكل قطعة (جنيه)
+  local_delivery_per_item numeric not null default 0, -- تكلفة المندوب لكل قطعة (جنيه)
+  returns_reserve_pct numeric not null default 0.05,-- احتياطي الرفض والمرتجعات
+  min_sale_price numeric not null default 100,      -- أقل سعر بيع مسموح
+  price_alert_pct numeric not null default 0.05,    -- تنبيه ارتفاع سعر الشراء
+  updated_at timestamptz not null default now()
+);
+insert into settings (id) values (1) on conflict do nothing;
+
+create table if not exists categories (
+  slug text primary key,
+  name_ar text not null,
+  margin numeric not null,            -- الهامش على سعر البيع (0.30 = 30%)
+  sort int not null default 0
+);
+insert into categories (slug, name_ar, margin, sort) values
+  ('women', 'ملابس نسائية', 0.30, 1),
+  ('men', 'ملابس رجالية', 0.25, 2),
+  ('kids', 'ملابس أطفال', 0.25, 3),
+  ('accessories', 'إكسسوارات', 0.40, 4),
+  ('bags', 'حقائب', 0.35, 5),
+  ('sale', 'عروض وتصفية', 0.15, 6),
+  ('default', 'افتراضي', 0.20, 99)
+on conflict (slug) do nothing;
+
+create table if not exists delivery_areas (
+  id serial primary key,
+  name_ar text not null unique,
+  active boolean not null default true
+);
+insert into delivery_areas (name_ar) values ('مركز أشمون'), ('مركز منوف'), ('شبين الكوم')
+on conflict do nothing;
+
+create table if not exists products (
+  id uuid primary key default gen_random_uuid(),
+  supplier text not null default 'shein',
+  supplier_product_id text,
+  supplier_url text,
+  title_ar text not null,
+  title_src text,
+  category text not null default 'default' references categories(slug),
+  cost numeric not null,              -- سعر الشراء بعملة المورد
+  currency text not null default 'USD',
+  images text[] not null default '{}',
+  colors jsonb not null default '[]', -- [{ "name": "أسود", "hex": "#111" }]
+  sizes jsonb not null default '[]',  -- ["S","M","L"]
+  in_stock boolean not null default true,
+  active boolean not null default true,
+  updated_at timestamptz not null default now(),
+  unique (supplier, supplier_product_id)
+);
+
+create table if not exists orders (
+  id bigserial primary key,
+  customer_name text not null,
+  phone text not null,
+  area text not null,
+  address text not null,
+  notes text,
+  status text not null default 'pending_confirmation',
+  total numeric not null,
+  total_cost numeric not null,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists order_items (
+  id bigserial primary key,
+  order_id bigint not null references orders(id) on delete cascade,
+  product_id uuid references products(id),
+  title text not null,
+  color text,
+  size text,
+  qty int not null default 1,
+  unit_price numeric not null,
+  unit_cost numeric not null,
+  supplier_url text
+);
+
+create table if not exists order_events (
+  id bigserial primary key,
+  order_id bigint not null references orders(id) on delete cascade,
+  status text not null,
+  at timestamptz not null default now()
+);
+
+-- كل الوصول يتم من الخادم بمفتاح service role؛ نغلق الوصول العام
+alter table settings enable row level security;
+alter table categories enable row level security;
+alter table delivery_areas enable row level security;
+alter table products enable row level security;
+alter table orders enable row level security;
+alter table order_items enable row level security;
+alter table order_events enable row level security;

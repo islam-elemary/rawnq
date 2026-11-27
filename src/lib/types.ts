@@ -1,0 +1,105 @@
+export type Settings = {
+  exchange_rate: number;
+  fx_buffer: number;
+  intl_shipping_per_item: number;
+  customs_pct: number;
+  packaging_per_item: number;
+  local_delivery_per_item: number;
+  returns_reserve_pct: number;
+  min_sale_price: number;
+  price_alert_pct: number;
+};
+
+export type Category = { slug: string; name_ar: string; margin: number; sort: number };
+
+export type Color = { name: string; hex: string };
+
+export type Product = {
+  id: string;
+  supplier: string;
+  supplier_product_id: string | null;
+  supplier_url: string | null;
+  title_ar: string;
+  category: string;
+  cost: number;
+  currency: string;
+  images: string[];
+  colors: Color[];
+  sizes: string[];
+  in_stock: boolean;
+  active: boolean;
+};
+
+export type PricedProduct = Product & { price: number; unitCost: number; categoryName: string };
+
+export type OrderStatus =
+  | 'pending_confirmation'
+  | 'confirmed'
+  | 'purchased'
+  | 'in_transit'
+  | 'at_hub'
+  | 'packed'
+  | 'with_courier'
+  | 'delivered'
+  | 'refused'
+  | 'returned'
+  | 'cancelled';
+
+export const STATUS_LABELS: Record<OrderStatus, string> = {
+  pending_confirmation: 'بانتظار التأكيد',
+  confirmed: 'مؤكد',
+  purchased: 'تم الشراء من المورد',
+  in_transit: 'في الشحن الدولي',
+  at_hub: 'وصل المقر',
+  packed: 'تم الفحص والتغليف',
+  with_courier: 'مع المندوب',
+  delivered: 'تم التسليم',
+  refused: 'مرفوض',
+  returned: 'مرتجع',
+  cancelled: 'ملغي',
+};
+
+export const STATUS_FLOW: OrderStatus[] = [
+  'pending_confirmation',
+  'confirmed',
+  'purchased',
+  'in_transit',
+  'at_hub',
+  'packed',
+  'with_courier',
+  'delivered',
+];
+
+export type OrderItem = {
+  product_id: string;
+  title: string;
+  color: string | null;
+  size: string | null;
+  qty: number;
+  unit_price: number;
+  unit_cost: number;
+  supplier_url: string | null;
+};
+
+export type Order = {
+  id: number;
+  customer_name: string;
+  phone: string;
+  area: string;
+  address: string;
+  notes: string | null;
+  status: OrderStatus;
+  total: number;
+  total_cost: number;
+  created_at: string;
+  items: OrderItem[];
+};
+
+export type NewOrderInput = {
+  customer_name: string;
+  phone: string;
+  area: string;
+  address: string;
+  notes?: string;
+  items: { product_id: string; color?: string; size?: string; qty: number }[];
+};

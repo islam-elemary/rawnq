@@ -1,0 +1,57 @@
+import Link from 'next/link';
+import { getCategories, listStoreProducts } from '@/lib/data';
+import { formatEGP } from '@/lib/pricing';
+import { ProductImage, Star } from '@/components/ui';
+
+export const dynamic = 'force-dynamic';
+
+export default async function Home({ searchParams }: { searchParams: Promise<{ c?: string; q?: string }> }) {
+  const { c, q } = await searchParams;
+  const [cats, all] = await Promise.all([getCategories(), listStoreProducts(c)]);
+  const query = q?.trim();
+  const products = query ? all.filter((p) => p.title_ar.includes(query)) : all;
+  const visibleCats = cats.filter((x) => x.slug !== 'default');
+
+  return (
+    <>
+      <div className="chips" id="categories">
+        <Link href="/" className={`chip ${!c ? 'on' : ''}`}>الكل</Link>
+        {visibleCats.map((x) => (
+          <Link key={x.slug} href={`/?c=${x.slug}`} className={`chip ${c === x.slug ? 'on' : ''}`}>{x.name_ar}</Link>
+        ))}
+      </div>
+
+      {!c && !query && (
+        <section className="hero">
+          <div style={{ position: 'absolute', left: -30, bottom: -40, opacity: 0.18 }}><Star size={170} /></div>
+          <div>
+            <h1 className="kufi">أزياء تليق بك</h1>
+            <p>اطلب الآن وادفع عند الاستلام — بدون أي رسوم إضافية</p>
+          </div>
+          <Link href="/?c=women" className="btn btn-gold" style={{ alignSelf: 'flex-start' }}>تسوّق الآن</Link>
+        </section>
+      )}
+
+      <div className="section-title">
+        <h2 className="kufi">
+          {query ? `نتائج البحث: ${query}` : c ? cats.find((x) => x.slug === c)?.name_ar ?? 'المنتجات' : 'وصل حديثًا'}
+        </h2>
+        <span className="muted" style={{ fontSize: 13 }}>{products.length} منتج</span>
+      </div>
+
+      {products.length === 0 ? (
+        <p className="muted">لا توجد منتجات هنا حاليًا.</p>
+      ) : (
+        <div className="grid">
+          {products.map((p) => (
+            <Link key={p.id} href={`/p/${p.id}`} className="pcard">
+              <ProductImage src={p.images[0]} alt={p.title_ar} />
+              <div className="pname">{p.title_ar}</div>
+              <div className="price">{formatEGP(p.price)}</div>
+            </Link>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}

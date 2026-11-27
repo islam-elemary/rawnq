@@ -1,0 +1,244 @@
+import 'server-only';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { priceProduct, isSellable } from './pricing.ts';
+import type {
+  Category, NewOrderInput, Order, OrderStatus, PricedProduct, Product, Settings,
+} from './types.ts';
+import type { SupplierProduct } from './suppliers/types.ts';
+
+/* ------------------------------------------------------------------ */
+/* الاتصال: Supabase إن وُجدت الإعدادات، وإلا وضع العرض التجريبي     */
+/* ------------------------------------------------------------------ */
+
+export const isDemo = !process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+let _sb: SupabaseClient | null = null;
+function sb(): SupabaseClient {
+  if (!_sb) {
+    _sb = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
+      auth: { persistSession: false },
+    });
+  }
+  return _sb;
+}
+
+function check<T>(r: { data: T; error: any }): T {
+  if (r.error) throw new Error(r.error.message);
+  return r.data;
+}
+
+/* ------------------------------ وضع العرض التجريبي ------------------------------ */
+
+type Mem = {
+  settings: Settings;
+  categories: Category[];
+  areas: string[];
+  products: Product[];
+  orders: Order[];
+  nextOrderId: number;
+};
+
+const g = globalThis as unknown as { __rawnq?: Mem };
+function mem(): Mem {
+  if (!g.__rawnq) {
+    const p = (id: string, title: string, category: string, cost: number, colors: [string, string][], sizes: string[]): Product => ({
+      id, supplier: 'shein', supplier_product_id: id, supplier_url: null, title_ar: title, category, cost,
+      currency: 'USD', images: [], colors: colors.map(([name, hex]) => ({ name, hex })), sizes, in_stock: true, active: true,
+    });
+    g.__rawnq = {
+      settings: {
+        exchange_rate: 50, fx_buffer: 0.04, intl_shipping_per_item: 0, customs_pct: 0,
+        packaging_per_item: 0, local_delivery_per_item: 0, returns_reserve_pct: 0.05,
+        min_sale_price: 100, price_alert_pct: 0.05,
+      },
+      categories: [
+        { slug: 'women', name_ar: 'ملابس نسائية', margin: 0.3, sort: 1 },
+        { slug: 'men', name_ar: 'ملابس رجالية', margin: 0.25, sort: 2 },
+        { slug: 'kids', name_ar: 'ملابس أطفال', margin: 0.25, sort: 3 },
+        { slug: 'accessories', name_ar: 'إكسسوارات', margin: 0.4, sort: 4 },
+        { slug: 'bags', name_ar: 'حقائب', margin: 0.35, sort: 5 },
+        { slug: 'sale', name_ar: 'عروض وتصفية', margin: 0.15, sort: 6 },
+        { slug: 'default', name_ar: 'افتراضي', margin: 0.2, sort: 99 },
+      ],
+      areas: ['مركز أشمون', 'مركز منوف', 'شبين الكوم'],
+      products: [
+        p('demo-1', 'فستان ميدي بأكمام طويلة (منتج تجريبي)', 'women', 9, [['أزرق داكن', '#1d3557'], ['بيج', '#d8c6a3'], ['أسود', '#1b1b1b']], ['S', 'M', 'L', 'XL']),
+        p('demo-2', 'قميص رجالي قطن (منتج تجريبي)', 'men', 7, [['أبيض', '#f4f4f4'], ['سماوي', '#8cc8ec']], ['M', 'L', 'XL', 'XXL']),
+        p('demo-3', 'شنطة كتف (منتج تجريبي)', 'bags', 6, [['بني', '#7a5233'], ['أسود', '#1b1b1b']], []),
+        p('demo-4', 'طقم أطفال شتوي (منتج تجريبي)', 'kids', 6, [['رمادي', '#9aa3ab']], ['2-3Y', '4-5Y', '6-7Y']),
+        p('demo-5', 'عقد وأقراط (منتج تجريبي)', 'accessories', 3, [['ذهبي', '#c9a24b']], []),
+        p('demo-6', 'بلوزة صيفي — تصفية (منتج تجريبي)', 'sale', 4, [['وردي', '#e7a9b8']], ['S', 'M', 'L']),
+        p('demo-7', 'سلسلة صغيرة (أقل من الحد الأدنى — لن تظهر)', 'accessories', 0.5, [], []),
+      ],
+      orders: [],
+      nextOrderId: 1001,
+    };
+  }
+  return g.__rawnq;
+}
+
+/* ------------------------------ الإعدادات والأقسام ------------------------------ */
+
+export async function getSettings(): Promise<Settings> {
+  if (isDemo) return mem().settings;
+  const d = check(await sb().from('settings').select('*').eq('id', 1).single());
+  const s: any = {};
+  for (const [k, v] of Object.entries(d as object)) s[k] = typeof v === 'string' && !isNaN(+v) ? +v : v;
+  return s as Settings;
+}
+
+export async function updateSettings(patch: Partial<Settings>) {
+  if (isDemo) { Object.assign(mem().settings, patch); return; }
+  check(await sb().from('settings').update({ ...patch, updated_at: new Date().toISOString() }).eq('id', 1));
+}
+
+export async function getCategories(): Promise<Category[]> {
+  if (isDemo) return [...mem().categories].sort((a, b) => a.sort - b.sort);
+  const d = check(await sb().from('categories').select('*').order('sort'));
+  return (d as any[]).map((c) => ({ ...c, margin: +c.margin }));
+}
+
+export async function updateMargin(slug: string, margin: number) {
+  if (!(margin >= 0 && margin < 0.9)) throw new Error('هامش غير صالح');
+  if (isDemo) { const c = mem().categories.find((x) => x.slug === slug); if (c) c.margin = margin; return; }
+  check(await sb().from('categories').update({ margin }).eq('slug', slug));
+}
+
+export async function getAreas(): Promise<string[]> {
+  if (isDemo) return mem().areas;
+  const d = check(await sb().from('delivery_areas').select('name_ar').eq('active', true).order('id'));
+  return (d as any[]).map((a) => a.name_ar);
+}
+
+/* ------------------------------ المنتجات ------------------------------ */
+
+function rowToProduct(r: any): Product {
+  return { ...r, cost: +r.cost, colors: r.colors ?? [], sizes: r.sizes ?? [], images: r.images ?? [] };
+}
+
+async function rawProducts(opts: { onlyActive?: boolean } = {}): Promise<Product[]> {
+  if (isDemo) return mem().products.filter((p) => !opts.onlyActive || (p.active && p.in_stock));
+  let q = sb().from('products').select('*').order('updated_at', { ascending: false }).limit(1000);
+  if (opts.onlyActive) q = q.eq('active', true).eq('in_stock', true);
+  return (check(await q) as any[]).map(rowToProduct);
+}
+
+export function applyPricing(products: Product[], cats: Category[], s: Settings): PricedProduct[] {
+  const byslug = new Map(cats.map((c) => [c.slug, c]));
+  const def = byslug.get('default');
+  return products.map((p) => {
+    const c = byslug.get(p.category) ?? def!;
+    const r = priceProduct(p.cost, c.margin, s);
+    return { ...p, price: r.price, unitCost: r.totalCost, categoryName: c.name_ar };
+  });
+}
+
+/** منتجات المتجر: نشطة، متوفرة، وسعر بيعها ≥ الحد الأدنى */
+export async function listStoreProducts(category?: string): Promise<PricedProduct[]> {
+  const [ps, cats, s] = await Promise.all([rawProducts({ onlyActive: true }), getCategories(), getSettings()]);
+  return applyPricing(ps, cats, s)
+    .filter((p) => isSellable(p.price, s))
+    .filter((p) => !category || p.category === category);
+}
+
+export async function listAllProducts(): Promise<(PricedProduct & { sellable: boolean })[]> {
+  const [ps, cats, s] = await Promise.all([rawProducts(), getCategories(), getSettings()]);
+  return applyPricing(ps, cats, s).map((p) => ({ ...p, sellable: isSellable(p.price, s) }));
+}
+
+export async function getStoreProduct(id: string): Promise<PricedProduct | null> {
+  const all = await listStoreProducts();
+  return all.find((p) => p.id === id) ?? null;
+}
+
+export async function updateProduct(id: string, patch: Partial<Pick<Product, 'title_ar' | 'category' | 'active'>>) {
+  if (isDemo) { const p = mem().products.find((x) => x.id === id); if (p) Object.assign(p, patch); return; }
+  check(await sb().from('products').update({ ...patch, updated_at: new Date().toISOString() }).eq('id', id));
+}
+
+/** حفظ منتجات مستوردة من مورد (إضافة أو تحديث السعر والمخزون) */
+export async function upsertSupplierProducts(items: SupplierProduct[], category: string): Promise<number> {
+  if (isDemo) {
+    const m = mem();
+    for (const it of items) {
+      const ex = m.products.find((p) => p.supplier === it.supplier && p.supplier_product_id === it.supplier_product_id);
+      if (ex) Object.assign(ex, { cost: it.cost, in_stock: it.in_stock, images: it.images, colors: it.colors, sizes: it.sizes });
+      else m.products.unshift({ id: crypto.randomUUID(), title_ar: it.title_src, category, active: true, ...it });
+    }
+    return items.length;
+  }
+  const rows = items.map((it) => ({ ...it, title_ar: it.title_src, category, updated_at: new Date().toISOString() }));
+  // لا نستبدل العنوان العربي أو القسم لمنتج موجود
+  const existing = check(
+    await sb().from('products').select('supplier_product_id').in('supplier_product_id', rows.map((r) => r.supplier_product_id)),
+  ) as any[];
+  const have = new Set(existing.map((e) => e.supplier_product_id));
+  const fresh = rows.filter((r) => !have.has(r.supplier_product_id));
+  const updates = rows.filter((r) => have.has(r.supplier_product_id));
+  if (fresh.length) check(await sb().from('products').insert(fresh));
+  for (const u of updates) {
+    check(
+      await sb().from('products')
+        .update({ cost: u.cost, in_stock: u.in_stock, images: u.images, colors: u.colors, sizes: u.sizes, updated_at: u.updated_at })
+        .eq('supplier', u.supplier).eq('supplier_product_id', u.supplier_product_id),
+    );
+  }
+  return rows.length;
+}
+
+/* ------------------------------ الطلبات ------------------------------ */
+
+export async function createOrder(input: NewOrderInput): Promise<number> {
+  const name = input.customer_name.trim();
+  const phone = input.phone.replace(/\s/g, '');
+  if (name.length < 2) throw new Error('اكتب الاسم');
+  if (!/^(\+?20)?0?1[0125]\d{8}$/.test(phone)) throw new Error('رقم الموبايل غير صحيح');
+  const areas = await getAreas();
+  if (!areas.includes(input.area)) throw new Error('المنطقة خارج نطاق التوصيل');
+  if (input.address.trim().length < 5) throw new Error('اكتب العنوان بالتفصيل');
+  if (!input.items.length) throw new Error('السلة فارغة');
+
+  // الأسعار تُحسب من جديد على الخادم — لا نثق بأسعار المتصفح
+  const store = await listStoreProducts();
+  const items = input.items.map((it) => {
+    const p = store.find((x) => x.id === it.product_id);
+    if (!p) throw new Error('أحد المنتجات لم يعد متاحًا');
+    const qty = Math.max(1, Math.min(10, Math.floor(it.qty)));
+    return {
+      product_id: p.id, title: p.title_ar, color: it.color ?? null, size: it.size ?? null, qty,
+      unit_price: p.price, unit_cost: p.unitCost, supplier_url: p.supplier_url,
+    };
+  });
+  const total = items.reduce((a, i) => a + i.unit_price * i.qty, 0);
+  const total_cost = items.reduce((a, i) => a + i.unit_cost * i.qty, 0);
+  const base = { customer_name: name, phone, area: input.area, address: input.address.trim(), notes: input.notes?.trim() || null, total, total_cost };
+
+  if (isDemo) {
+    const m = mem();
+    const id = m.nextOrderId++;
+    m.orders.unshift({ id, ...base, status: 'pending_confirmation', created_at: new Date().toISOString(), items });
+    return id;
+  }
+  const o = check(await sb().from('orders').insert(base).select('id').single()) as any;
+  check(await sb().from('order_items').insert(items.map((i) => ({ ...i, order_id: o.id }))));
+  check(await sb().from('order_events').insert({ order_id: o.id, status: 'pending_confirmation' }));
+  return o.id;
+}
+
+export async function listOrders(status?: OrderStatus): Promise<Order[]> {
+  if (isDemo) return mem().orders.filter((o) => !status || o.status === status);
+  let q = sb().from('orders').select('*, items:order_items(*)').order('id', { ascending: false }).limit(300);
+  if (status) q = q.eq('status', status);
+  return (check(await q) as any[]).map((o) => ({ ...o, total: +o.total, total_cost: +o.total_cost }));
+}
+
+export async function getOrder(id: number): Promise<Order | null> {
+  const all = await listOrders();
+  return all.find((o) => o.id === id) ?? null;
+}
+
+export async function setOrderStatus(id: number, status: OrderStatus) {
+  if (isDemo) { const o = mem().orders.find((x) => x.id === id); if (o) o.status = status; return; }
+  check(await sb().from('orders').update({ status }).eq('id', id));
+  check(await sb().from('order_events').insert({ order_id: id, status }));
+}
