@@ -6,7 +6,7 @@ export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
 
 /**
- * تحديث دوري للأسعار والمخزون (يستدعيه Vercel Cron كل 12 ساعة — انظر vercel.json).
+ * تحديث دوري للأسعار والمخزون (يستدعيه Vercel Cron مرة يوميًا في خطة Vercel المجانية — انظر vercel.json).
  * المنتجات النافدة تتوقف عن الظهور تلقائيًا.
  */
 export async function GET(req: Request) {
