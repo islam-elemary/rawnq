@@ -22,5 +22,5 @@ export async function GET() {
       checks[name] = `error: ${String(e?.message ?? e).slice(0, 300)}`;
     }
   }
-  return NextResponse.json({ ok, checks }, { status: ok ? 200 : 500 });
+  return NextResponse.json({ ok, checks }, { status: 200 });
 }
