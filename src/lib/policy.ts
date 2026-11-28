@@ -155,3 +155,8 @@ export function sizeGuideFor(category: string) {
   if (category === 'kids') return SIZE_GUIDES.kids;
   return SIZE_GUIDES.women;
 }
+
+/* ------------------------------ كوبون شكر التقييم ------------------------------ */
+export const REVIEW_COUPON_VALUE = 50; // ج.م
+export const REVIEW_COUPON_DAYS = 3;
+export const REVIEW_COUPON_MIN_ORDER = 0; // أقل قيمة طلب لاستخدام كوبون التقييم

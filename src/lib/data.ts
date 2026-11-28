@@ -1,10 +1,12 @@
 import 'server-only';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { priceProduct, isSellable } from './pricing.ts';
+import { cache } from 'react';
 import type {
-  Category, Coupon, NewOrderInput, Order, OrderStatus, PricedProduct, Product, Settings,
+  Category, Coupon, NewOrderInput, Order, OrderStatus, PricedProduct, Product, RatingStat, Review, Settings,
 } from './types.ts';
 import type { SupplierProduct } from './suppliers/types.ts';
+import { REVIEW_COUPON_DAYS, REVIEW_COUPON_MIN_ORDER, REVIEW_COUPON_VALUE } from './policy.ts';
 import { COD_DEPOSIT, DEFAULT_ZONES, GOVERNORATES, PAYMENT_LABELS, codEligibility, freeShipping, shippingQuote, type ShippingZone } from './policy.ts';
 
 /* ------------------------------------------------------------------ */
@@ -119,10 +121,13 @@ export async function updateCategoryDiscount(slug: string, pct: number, until: s
 
 /* ------------------------------ كوبونات الخصم ------------------------------ */
 
-let memCoupons: Coupon[] = [];
+const gx = globalThis as unknown as { __rq_coupons?: Coupon[]; __rq_reviews?: Review[]; __rq_rid?: number };
+gx.__rq_coupons ??= [];
+gx.__rq_reviews ??= [];
+
 
 export async function listCoupons(): Promise<Coupon[]> {
-  if (isDemo) return memCoupons;
+  if (isDemo) return gx.__rq_coupons!;
   const r = await sb().from('coupons').select('*').order('created_at', { ascending: false });
   if (r.error) return []; // قبل تشغيل migration-005
   return (r.data as any[]).map((c) => ({ ...c, value: +c.value, min_order: +c.min_order }));
@@ -133,17 +138,17 @@ export async function saveCoupon(c: Omit<Coupon, 'uses'>) {
   if (!/^[A-Z0-9_-]{3,20}$/.test(code)) throw new Error('الكود من 3 إلى 20 حرفًا إنجليزيًا أو رقمًا');
   if (!(c.value > 0) || (c.kind === 'percent' && c.value >= 90)) throw new Error('قيمة خصم غير صالحة');
   const row = { ...c, code };
-  if (isDemo) { memCoupons = [{ ...row, uses: 0 }, ...memCoupons.filter((x) => x.code !== code)]; return; }
+  if (isDemo) { gx.__rq_coupons! = [{ ...row, uses: 0 }, ...gx.__rq_coupons!.filter((x) => x.code !== code)]; return; }
   check(await sb().from('coupons').upsert(row));
 }
 
 export async function setCouponActive(code: string, active: boolean) {
-  if (isDemo) { const c = memCoupons.find((x) => x.code === code); if (c) c.active = active; return; }
+  if (isDemo) { const c = gx.__rq_coupons!.find((x) => x.code === code); if (c) c.active = active; return; }
   check(await sb().from('coupons').update({ active }).eq('code', code));
 }
 
 export async function deleteCoupon(code: string) {
-  if (isDemo) { memCoupons = memCoupons.filter((x) => x.code !== code); return; }
+  if (isDemo) { gx.__rq_coupons! = gx.__rq_coupons!.filter((x) => x.code !== code); return; }
   check(await sb().from('coupons').delete().eq('code', code));
 }
 
@@ -161,7 +166,7 @@ export async function evaluateCoupon(code: string | undefined, subtotal: number)
 }
 
 async function useCoupon(code: string) {
-  if (isDemo) { const c = memCoupons.find((x) => x.code === code); if (c) c.uses++; return; }
+  if (isDemo) { const c = gx.__rq_coupons!.find((x) => x.code === code); if (c) c.uses++; return; }
   const c = (await listCoupons()).find((x) => x.code === code);
   if (c) await sb().from('coupons').update({ uses: c.uses + 1 }).eq('code', code);
 }
@@ -277,10 +282,10 @@ export async function listAllProducts(): Promise<(PricedProduct & { sellable: bo
   return applyPricing(ps, cats, s).map((p) => ({ ...p, sellable: isSellable(p.price, s) }));
 }
 
-export async function getStoreProduct(id: string): Promise<PricedProduct | null> {
+export const getStoreProduct = cache(async function getStoreProduct(id: string): Promise<PricedProduct | null> {
   const all = await listStoreProducts();
   return all.find((p) => p.id === id) ?? null;
-}
+});
 
 export async function updateProduct(id: string, patch: Partial<Pick<Product, 'title_ar' | 'category' | 'active' | 'colors' | 'discount_pct' | 'discount_until'>>) {
   if (isDemo) { const p = mem().products.find((x) => x.id === id); if (p) Object.assign(p, patch); return; }
@@ -413,12 +418,132 @@ export async function listOrders(status?: OrderStatus): Promise<Order[]> {
 }
 
 export async function getOrder(id: number): Promise<Order | null> {
-  const all = await listOrders();
-  return all.find((o) => o.id === id) ?? null;
+  if (!Number.isFinite(id)) return null;
+  if (isDemo) return mem().orders.find((o) => o.id === id) ?? null;
+  const r = await sb().from('orders').select('*, items:order_items(*)').eq('id', id).maybeSingle();
+  if (r.error || !r.data) return null;
+  const o = r.data as any;
+  return { ...o, total: +o.total, total_cost: +o.total_cost, discount: o.discount == null ? 0 : +o.discount };
 }
 
 export async function setOrderStatus(id: number, status: OrderStatus) {
   if (isDemo) { const o = mem().orders.find((x) => x.id === id); if (o) o.status = status; return; }
   check(await sb().from('orders').update({ status }).eq('id', id));
   check(await sb().from('order_events').insert({ order_id: id, status }));
+}
+
+/** ألوان أخرى من نفس الموديل (كل لون منتج مستقل) */
+export async function siblingProducts(p: PricedProduct): Promise<PricedProduct[]> {
+  if (!p.spu) return [];
+  return (await listStoreProducts()).filter((x) => x.spu === p.spu && x.id !== p.id);
+}
+
+/** منتجات مشابهة من نفس القسم */
+export async function relatedProducts(p: PricedProduct, n = 8): Promise<PricedProduct[]> {
+  return (await listStoreProducts(p.category))
+    .filter((x) => x.id !== p.id && x.in_stock && (!p.spu || x.spu !== p.spu))
+    .slice(0, n);
+}
+
+/* ------------------------------ تقييمات العملاء ------------------------------ */
+
+
+
+export async function listReviews(opts: { approvedOnly?: boolean } = {}): Promise<Review[]> {
+  if (isDemo) return gx.__rq_reviews!.filter((r) => !opts.approvedOnly || r.approved);
+  let q = sb().from('reviews').select('*').order('created_at', { ascending: false }).limit(3000);
+  if (opts.approvedOnly) q = q.eq('approved', true);
+  const r = await q;
+  if (r.error) return []; // قبل تشغيل migration-006
+  return r.data as Review[];
+}
+
+const reviewKey = (p: { id: string; spu?: string | null }) => p.spu || p.id;
+
+/** تقييمات المنتج — مجمّعة لكل ألوان نفس الموديل */
+export async function productReviews(p: { id: string; spu?: string | null }): Promise<Review[]> {
+  const k = reviewKey(p);
+  return (await listReviews({ approvedOnly: true })).filter((r) => (r.spu || r.product_id) === k);
+}
+
+/** متوسط التقييم وعدده لكل موديل */
+export async function ratingStats(): Promise<Map<string, RatingStat>> {
+  const m = new Map<string, { sum: number; count: number }>();
+  for (const r of await listReviews({ approvedOnly: true })) {
+    const k = r.spu || r.product_id;
+    const x = m.get(k) ?? { sum: 0, count: 0 };
+    x.sum += r.rating; x.count++;
+    m.set(k, x);
+  }
+  return new Map([...m].map(([k, v]) => [k, { avg: v.sum / v.count, count: v.count }]));
+}
+export const statFor = (stats: Map<string, RatingStat>, p: { id: string; spu?: string | null }) => stats.get(reviewKey(p));
+
+export async function orderReviews(orderId: number): Promise<Review[]> {
+  if (isDemo) return gx.__rq_reviews!.filter((r) => r.order_id === orderId);
+  const r = await sb().from('reviews').select('*').eq('order_id', orderId);
+  return r.error ? [] : (r.data as Review[]);
+}
+
+function newCouponCode() {
+  const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const b = crypto.getRandomValues(new Uint8Array(6));
+  return 'RQ' + Array.from(b, (x) => A[x % A.length]).join('');
+}
+
+/**
+ * تقييم منتج من طلب تم تسليمه. أول تقييم في الطلب يمنح العميل كوبون شكر
+ * بقيمة ثابتة صالح لمرة واحدة ولمدة محدودة.
+ */
+export async function submitReview(input: { orderId: number; productId: string; rating: number; comment?: string }): Promise<{ coupon: string; expires: string; isNew: boolean }> {
+  const o = await getOrder(input.orderId);
+  if (!o) throw new Error('الطلب غير موجود');
+  if (o.status !== 'delivered') throw new Error('التقييم متاح بعد استلام الطلب');
+  const item = o.items.find((i) => i.product_id === input.productId);
+  if (!item) throw new Error('هذا المنتج ليس ضمن طلبك');
+  const rating = Math.round(input.rating);
+  if (!(rating >= 1 && rating <= 5)) throw new Error('اختر عدد النجوم');
+  const comment = (input.comment ?? '').trim().slice(0, 600) || null;
+  const existing = await orderReviews(o.id);
+  if (existing.some((r) => r.product_id === input.productId)) throw new Error('قمت بتقييم هذا المنتج من قبل، شكرًا لك');
+
+  // كوبون واحد لكل طلب
+  const prev = existing.find((r) => r.coupon_code);
+  let code = prev?.coupon_code ?? null;
+  let isNew = false;
+  let expires = '';
+  if (!code) {
+    code = newCouponCode();
+    expires = new Date(Date.now() + REVIEW_COUPON_DAYS * 86400000).toISOString();
+    await saveCoupon({ code, kind: 'fixed', value: REVIEW_COUPON_VALUE, min_order: REVIEW_COUPON_MIN_ORDER, expires_at: expires, max_uses: 1, active: true });
+    isNew = true;
+  } else {
+    expires = (await listCoupons()).find((c) => c.code === code)?.expires_at ?? '';
+  }
+  const prod = await getProduct(input.productId);
+  const first = o.customer_name.trim().split(/\s+/)[0];
+  const row = {
+    order_id: o.id, product_id: input.productId, spu: prod?.spu ?? null, name: first, rating, comment,
+    approved: true, coupon_code: isNew ? code : null,
+  };
+  if (isDemo) {
+    gx.__rq_reviews!.unshift({ ...row, id: (gx.__rq_rid = (gx.__rq_rid ?? 0) + 1), created_at: new Date().toISOString() });
+  } else {
+    const r = await sb().from('reviews').insert(row);
+    if (r.error) {
+      if (isNew) await deleteCoupon(code);
+      throw new Error(/relation|does not exist/i.test(r.error.message) ? 'التقييمات غير مفعّلة بعد (migration-006)' : r.error.message);
+    }
+  }
+  return { coupon: code, expires, isNew };
+}
+
+export async function setReviewApproved(id: number, approved: boolean) {
+  if (isDemo) { const r = gx.__rq_reviews!.find((x) => x.id === id); if (r) r.approved = approved; return; }
+  check(await sb().from('reviews').update({ approved }).eq('id', id));
+}
+
+export async function deleteReview(id: number) {
+  if (isDemo) { gx.__rq_reviews! = gx.__rq_reviews!.filter((x) => x.id !== id); return; }
+  check(await sb().from('reviews').delete().eq('id', id));
 }

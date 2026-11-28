@@ -4,7 +4,9 @@ import { listAllProducts, listOrders, setOrderStatus } from '@/lib/data';
 import { requireAdmin } from '@/lib/admin';
 import { formatEGP } from '@/lib/pricing';
 import { STATUS_FLOW, STATUS_LABELS, type OrderStatus } from '@/lib/types';
-import { PAYMENT_LABELS } from '@/lib/policy';
+import { PAYMENT_LABELS, REVIEW_COUPON_DAYS, REVIEW_COUPON_VALUE } from '@/lib/policy';
+import { orderToken } from '@/lib/auth';
+import { siteUrl } from '@/lib/site';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,6 +36,8 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
   const { s } = await searchParams;
   const status = s && s in STATUS_LABELS ? (s as OrderStatus) : undefined;
   const [orders, products] = await Promise.all([listOrders(status), listAllProducts()]);
+  const tokens = new Map(await Promise.all(orders.map(async (o) => [o.id, await orderToken(o.id)] as const)));
+  const trackUrl = (id: number) => `${siteUrl()}/track/${id}?t=${tokens.get(id)}`;
   const swatch = (pid: string, color: string | null) =>
     products.find((p) => p.id === pid)?.colors.find((c) => c.name === color)?.image;
 
@@ -96,6 +100,17 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                               <input type="hidden" name="status" value={nx} />
                               <button className="btn btn-sm" style={{ width: '100%' }}>← {STATUS_LABELS[nx]}</button>
                             </form>
+                          )}
+                          {o.status === 'delivered' ? (
+                            <a className="btn btn-gold btn-sm" target="_blank" rel="noreferrer"
+                              href={waLink(o.phone, `مرحبًا ${o.customer_name} 💙 نتمنى أن تكون طلبيتك من رونق (رقم ${o.id}) نالت إعجابك. قيّم مشترياتك من الرابط واحصل فورًا على كوبون خصم ${REVIEW_COUPON_VALUE} ج.م صالح ${REVIEW_COUPON_DAYS} أيام:\n${trackUrl(o.id)}`)}>
+                              ⭐ اطلب تقييم (واتساب)
+                            </a>
+                          ) : (
+                            <a className="btn btn-outline btn-sm" target="_blank" rel="noreferrer"
+                              href={waLink(o.phone, `مرحبًا ${o.customer_name}، حالة طلبك من رونق رقم ${o.id}: ${STATUS_LABELS[o.status]}. تابع طلبك من هنا:\n${trackUrl(o.id)}`)}>
+                              إرسال رابط التتبع
+                            </a>
                           )}
                           <form action={changeStatus} className="row-form">
                             <input type="hidden" name="id" value={o.id} />

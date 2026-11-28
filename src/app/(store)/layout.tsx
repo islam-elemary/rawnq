@@ -1,11 +1,28 @@
 import Link from 'next/link';
 import { CartProvider, CartBadge } from '@/components/cart';
 import { Icon, Logo, SLOGAN_EN, TAGLINE_AR } from '@/components/ui';
+import { SITE_DESC, siteUrl } from '@/lib/site';
 
 export default async function StoreLayout({ children }: { children: React.ReactNode }) {
   const wa = process.env.NEXT_PUBLIC_WHATSAPP;
+  const base = siteUrl();
+  const ld = [
+    {
+      '@context': 'https://schema.org', '@type': 'OnlineStore', '@id': `${base}/#store`,
+      name: 'رَوْنَق RAWNQ', alternateName: ['رونق', 'RAWNQ', 'Rawnq'], url: base, logo: `${base}/icon.svg`,
+      description: SITE_DESC, slogan: 'Elegance • Beauty • Distinction',
+      address: { '@type': 'PostalAddress', addressLocality: 'أشمون', addressRegion: 'المنوفية', addressCountry: 'EG' },
+      areaServed: { '@type': 'Country', name: 'Egypt' }, currenciesAccepted: 'EGP', paymentAccepted: 'InstaPay, Cash on delivery',
+      ...(wa ? { contactPoint: { '@type': 'ContactPoint', telephone: `+${wa}`, contactType: 'customer service', availableLanguage: ['ar'] }, sameAs: [`https://wa.me/${wa}`] } : {}),
+    },
+    {
+      '@context': 'https://schema.org', '@type': 'WebSite', '@id': `${base}/#website`, name: 'رَوْنَق RAWNQ', url: base, inLanguage: 'ar-EG',
+      potentialAction: { '@type': 'SearchAction', target: `${base}/?q={search_term_string}`, 'query-input': 'required name=search_term_string' },
+    },
+  ];
   return (
     <CartProvider>
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(ld) }} />
       <header className="store-header">
         <div className="container">
           <div className="row">

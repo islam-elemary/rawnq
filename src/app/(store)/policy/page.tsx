@@ -1,7 +1,11 @@
 import type { Metadata } from 'next';
 import { POLICY } from '@/lib/policy';
 
-export const metadata: Metadata = { title: 'سياسة الدفع والتوصيل والاسترجاع والإلغاء | رونق' };
+export const metadata: Metadata = {
+  title: 'سياسة الدفع والتوصيل والاسترجاع والإلغاء',
+  description: 'سياسة متجر رونق: الدفع بإنستاباي أو عند الاستلام، التوصيل لكل محافظات مصر، شحن مجاني للطلبات فوق 1000 ج.م، والاسترجاع خلال 15 يومًا.',
+  alternates: { canonical: '/policy' },
+};
 
 export default function PolicyPage() {
   const wa = process.env.NEXT_PUBLIC_WHATSAPP;

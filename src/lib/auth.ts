@@ -39,3 +39,17 @@ export function checkPassword(pw: string): boolean {
 }
 
 export const SESSION_MAX_AGE = MAX_AGE;
+
+/** رمز رابط تتبع الطلب والتقييم — يمنع فتح طلبات الآخرين بتخمين الرقم */
+export async function orderToken(id: number): Promise<string> {
+  return (await hmac(`order:${id}`)).slice(0, 20);
+}
+
+export async function verifyOrderToken(id: number, t: string | undefined): Promise<boolean> {
+  if (!t) return false;
+  const expected = await orderToken(id);
+  if (expected.length !== t.length) return false;
+  let diff = 0;
+  for (let i = 0; i < t.length; i++) diff |= t.charCodeAt(i) ^ expected.charCodeAt(i);
+  return diff === 0;
+}

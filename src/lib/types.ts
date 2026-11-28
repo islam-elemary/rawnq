@@ -65,7 +65,23 @@ export type Product = {
   active: boolean;
   discount_pct?: number | null;
   discount_until?: string | null;
+  updated_at?: string;
 };
+
+export type Review = {
+  id: number;
+  order_id: number;
+  product_id: string;
+  spu: string | null;
+  name: string;
+  rating: number;
+  comment: string | null;
+  approved: boolean;
+  coupon_code: string | null;
+  created_at: string;
+};
+
+export type RatingStat = { avg: number; count: number };
 
 export type PricedProduct = Product & {
   price: number; // السعر الفعلي بعد خصم المتجر (إن وجد)
@@ -103,6 +119,16 @@ export const STATUS_LABELS: Record<OrderStatus, string> = {
   returned: 'مرتجع',
   cancelled: 'ملغي',
 };
+
+/** حالات الطلب كما يراها العميل (بدون تفاصيل المورد) */
+export const CUSTOMER_STEPS: { label: string; statuses: OrderStatus[] }[] = [
+  { label: 'استلمنا طلبك', statuses: ['pending_confirmation'] },
+  { label: 'تم التأكيد', statuses: ['confirmed'] },
+  { label: 'جارٍ التجهيز', statuses: ['purchased', 'in_transit'] },
+  { label: 'تم الفحص والتغليف', statuses: ['at_hub', 'packed'] },
+  { label: 'مع المندوب', statuses: ['with_courier'] },
+  { label: 'تم التسليم', statuses: ['delivered'] },
+];
 
 export const STATUS_FLOW: OrderStatus[] = [
   'pending_confirmation',
