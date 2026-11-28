@@ -147,7 +147,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
           <div className="field"><label htmlFor="supplier">المورد</label>
             <select id="supplier" name="supplier" className="input">{Object.values(suppliers).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
           </div>
-          <div className="field"><label htmlFor="url">رابط قسم من SHEIN</label><input id="url" name="url" className="input" dir="ltr" placeholder="https://..." /></div>
+          <div className="field"><label htmlFor="url">رابط قسم من SHEIN</label><input id="url" name="url" className="input" dir="ltr" placeholder="رابط قسم فرعي أو رقم القسم مثل 12472" /></div>
           
           <div className="field"><label htmlFor="category">يُضاف إلى قسم</label>
             <select id="category" name="category" className="input">{cats.map((c) => <option key={c.slug} value={c.slug}>{c.name_ar}</option>)}</select>

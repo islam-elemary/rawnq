@@ -88,6 +88,9 @@ export const sheinApify: SupplierAdapter = {
   name: 'SHEIN',
   async importFrom({ url, keyword, max, sort, accept, acceptDetailed }): Promise<ImportResult> {
     if (!url) throw new Error('الصق رابط قسم من SHEIN');
+    // رقم قسم مباشر (مثل 12472)
+    const directId = /^\d+$/.test(url.trim()) ? url.trim() : null;
+    if (directId) url = `https://ar.shein.com/?child_cat_id=${directId}`;
     // روابط الأقسام العادية تنتهي بـ -c-رقم.html؛ صفحات "RecommendSelection" (‎-sc-‎) لا تقبلها الأداة،
     // فنستخرج رقم القسم (child_cat_id أو -c-) ونرسله كـ categoryIds مع رمز الدولة.
     const u = new URL(url);
@@ -99,7 +102,7 @@ export const sheinApify: SupplierAdapter = {
       : catId
         ? { categoryIds: [catId], ...(country ? { country } : {}) }
         : null;
-    if (!source) throw new Error('لم أجد رقم القسم في الرابط. افتح قسمًا فرعيًا (مثل الفساتين) وانسخ رابطه');
+    if (!source) throw new Error('هذا رابط صفحة عامة بدون رقم قسم. افتح القسم في SHEIN ثم اختر قسمًا فرعيًا من الفلاتر (مثل فساتين أو بلوزات) وانسخ الرابط الجديد — يجب أن يحتوي على child_cat_id= أو ‎-c-رقم‎ — أو اكتب رقم القسم مباشرة');
 
     // 1) تصفّح القسم — نسحب عددًا أكبر عند وجود فلاتر لنجد ما يكفي بعد التصفية
     const filtering = !!(accept || acceptDetailed);
