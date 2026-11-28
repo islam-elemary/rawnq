@@ -8,7 +8,8 @@ import { requireAdmin } from '@/lib/admin';
 import { formatEGP } from '@/lib/pricing';
 import { getSupplier, suppliers } from '@/lib/suppliers';
 import { ProductImage } from '@/components/ui';
-import { hasArabic, needsTranslation, translateItems, translationEnabled } from '@/lib/translate';
+import * as T from '@/lib/translate';
+const { hasArabic, needsTranslation, translateItems, translationEnabled } = T;
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
@@ -72,7 +73,7 @@ async function importProducts(fd: FormData) {
       it.title_ar = color && !tr[i].title.includes(color) ? `${tr[i].title} — ${color}` : tr[i].title;
     });
     const n = await upsertSupplierProducts(items, category);
-    msg = `فحصت ${r.scanned} منتج، طابق الفلاتر ${r.matched}، وتم استيراد ${n}${translationEnabled() ? ' مع الترجمة للعربية' : ' (بدون ترجمة: أضف ANTHROPIC_API_KEY)'}`;
+    msg = `فحصت ${r.scanned} منتج، طابق الفلاتر ${r.matched}، وتم استيراد ${n}${!translationEnabled() ? ' (بدون ترجمة: أضف ANTHROPIC_API_KEY)' : T.lastTranslateError ? ` — تعذرت الترجمة: ${T.lastTranslateError}` : ' مع الترجمة للعربية'}`;
   } catch (e: any) {
     msg = `خطأ: ${e?.message ?? 'غير معروف'}`;
   }
@@ -95,7 +96,7 @@ async function translateExisting() {
         colors: todo[i].colors.map((c, j) => ({ ...c, name: tr[i].colors[j] ?? c.name })),
       });
     }
-    msg = `تمت ترجمة ${todo.length} منتج`;
+    msg = T.lastTranslateError ? `خطأ في الترجمة: ${T.lastTranslateError}` : `تمت ترجمة ${todo.length} منتج`;
   } catch (e: any) {
     msg = `خطأ: ${e?.message ?? 'غير معروف'}`;
   }

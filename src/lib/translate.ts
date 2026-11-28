@@ -43,7 +43,13 @@ async function callClaude(items: Item[]): Promise<Out[] | null> {
     }),
     cache: 'no-store',
   });
-  if (!res.ok) throw new Error(`الترجمة: ${res.status} ${(await res.text()).slice(0, 150)}`);
+  if (!res.ok) {
+    const body = (await res.text()).slice(0, 300);
+    if (res.status === 401) throw new Error('مفتاح ANTHROPIC_API_KEY غير صحيح');
+    if (/credit|balance|billing/i.test(body)) throw new Error('رصيد Claude Console غير كافٍ — اشحن رصيدًا من Billing');
+    if (res.status === 404 || /model/i.test(body)) throw new Error(`اسم النموذج غير متاح: ${body.slice(0, 120)}`);
+    throw new Error(`${res.status} ${body.slice(0, 150)}`);
+  }
   const data = await res.json();
   const text: string = (data.content ?? []).map((b: any) => b.text ?? '').join('');
   const json = text.slice(text.indexOf('['), text.lastIndexOf(']') + 1);
@@ -56,15 +62,20 @@ async function callClaude(items: Item[]): Promise<Out[] | null> {
 }
 
 /** يترجم على دفعات من 20 منتجًا؛ عند أي فشل يرجع الاسم الأصلي بعد حذف اسم المورد */
+/** آخر خطأ ترجمة (يُعرض للإدارة في رسالة الاستيراد) */
+export let lastTranslateError: string | null = null;
+
 export async function translateItems(items: Item[]): Promise<Out[]> {
+  lastTranslateError = null;
   const out: Out[] = [];
   for (let i = 0; i < items.length; i += 20) {
     const batch = items.slice(i, i + 20);
     let tr: Out[] | null = null;
     try {
       tr = await callClaude(batch);
-    } catch (e) {
+    } catch (e: any) {
       console.error(e);
+      lastTranslateError = String(e?.message ?? e).slice(0, 220);
     }
     out.push(...(tr ?? batch.map((b) => ({ title: stripSupplier(b.title), colors: b.colors }))));
   }
