@@ -4,7 +4,7 @@ import { ProductImage } from '@/components/ui';
 
 /** نسخة عالية الدقة من صورة المورد (حذف لاحقة الصورة المصغرة) */
 export function hiRes(url: string) {
-  return url.replace(/_thumbnail_\d+x\d*(?=\.\w+$)/, '').replace(/_square(?=\.\w+$)/, '');
+  return url.replace(/_square/g, '').replace(/_thumbnail_\d+x\d*/g, '').replace(/_\d+x\d+(?=\.\w+$)/, '');
 }
 
 export const COLOR_EVENT = 'rawnq:color';
@@ -26,7 +26,8 @@ export default function Gallery({ images, title }: { images: string[]; title: st
         const img = new Image();
         img.onload = () => {
           // صورة منتج حقيقية: عرض معقول وأطول من عرضها (نسبة صور الأزياء 3:4)
-          if (img.naturalWidth >= 300 && img.naturalHeight / img.naturalWidth > 1.1) setColorImg(candidates[i]);
+          const w = img.naturalWidth, h = img.naturalHeight;
+          if ((w >= 150 && h / w >= 1.05) || w >= 400) setColorImg(candidates[i]);
           else tryLoad(i + 1);
         };
         img.onerror = () => tryLoad(i + 1);
