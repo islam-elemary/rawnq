@@ -105,6 +105,22 @@ function optionLists(r: any): { colors: { name: string; img?: string }[]; sizes:
   return null;
 }
 
+/** آخر محاولة: جدول المواصفات { Color: 'Grey', Size: '40, 41, 42' } */
+function specsFallback(r: any): { color?: string; sizes: string[] } | null {
+  const sp = r?.specifications;
+  if (!sp || typeof sp !== 'object') return null;
+  const entries: [string, unknown][] = Array.isArray(sp)
+    ? sp.map((x: any) => [String(x?.name ?? x?.key ?? x?.label ?? ''), x?.value ?? x?.values])
+    : Object.entries(sp);
+  let color: string | undefined; let sizes: string[] = [];
+  for (const [k, v] of entries) {
+    const val = Array.isArray(v) ? v.map(String) : isScalar(v) ? String(v).split(/\s*[,،/|]\s*/) : [];
+    if (!color && COLOR_RE.test(k) && val.length === 1) color = val[0];
+    if (!sizes.length && SIZE_RE.test(k) && !/chart|guide|fit|type/i.test(k)) sizes = val.filter(Boolean);
+  }
+  return color || sizes.length ? { color, sizes } : null;
+}
+
 /** "Black / 42" أو "Black, 42" ← لون ومقاس عند غياب الحقول المنفصلة */
 function fromText(sku: any): { color?: string; size?: string } {
   const t = [sku?.specText, sku?.spec, sku?.specs, sku?.title, sku?.name, sku?.skuName, sku?.desc].find((x) => typeof x === 'string');
@@ -161,7 +177,9 @@ function splitByColor(r: any): SupplierProduct[] {
   const skus: any[] = (Array.isArray(r.skus) ? r.skus : Array.isArray(r.skuList) ? r.skuList : Array.isArray(r.variants) ? r.variants : [])
     .filter((x: any) => !(x && Array.isArray(x.values ?? x.options ?? x.items)));
   if (!skus.length) {
-    if (!opts) return [{ ...rest, supplier_product_id: goodsId, colors: [], sizes: [] }];
+    const spec = specsFallback(r);
+    if (!opts && !spec) return [{ ...rest, supplier_product_id: goodsId, colors: [], sizes: [] }];
+    if (!opts) return [{ ...rest, supplier_product_id: spec!.color ? `${goodsId}-${slug(spec!.color)}` : goodsId, colors: spec!.color ? [{ name: spec!.color, hex: '#c9c2b2' }] : [], sizes: spec!.sizes, meta: { ...rest.meta, color: spec!.color } }];
     // خيارات فقط بدون أسعار لكل تركيبة: كل لون منتج بسعر المنتج وكل المقاسات
     const list = opts.colors.length ? opts.colors : [{ name: '' }];
     return list.map((c: { name: string; img?: string }) => {

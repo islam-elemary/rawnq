@@ -26,7 +26,7 @@ export async function syncBatch(limit = Number(process.env.SYNC_BATCH) || 20) {
       if (Math.abs(r.cost - p.cost) > 0.009) { priceChanged++; changes.push(`${p.title_ar}: ${p.cost} ← ${r.cost}`); }
       if (p.in_stock && !r.in_stock) outOfStock++;
       if (!p.in_stock && r.in_stock) backInStock++;
-      await applySync(p.id, { cost: r.cost, in_stock: r.in_stock, sizes: r.sizes, ...(r.images.length ? { images: r.images } : {}) });
+      await applySync(p.id, { cost: r.cost, in_stock: r.in_stock, ...(r.sizes.length || !r.in_stock ? { sizes: r.sizes } : {}), ...(r.images.length ? { images: r.images } : {}) });
     }
   }
   return { checked, priceChanged, outOfStock, backInStock, missing, changes: changes.slice(0, 20) };

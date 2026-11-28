@@ -288,7 +288,7 @@ export const getStoreProduct = cache(async function getStoreProduct(id: string):
   return all.find((p) => p.id === id) ?? null;
 });
 
-export async function updateProduct(id: string, patch: Partial<Pick<Product, 'title_ar' | 'category' | 'active' | 'colors' | 'discount_pct' | 'discount_until'>>) {
+export async function updateProduct(id: string, patch: Partial<Pick<Product, 'title_ar' | 'category' | 'active' | 'colors' | 'sizes' | 'discount_pct' | 'discount_until'>>) {
   if (isDemo) { const p = mem().products.find((x) => x.id === id); if (p) Object.assign(p, patch); return; }
   check(await sb().from('products').update({ ...patch, updated_at: new Date().toISOString() }).eq('id', id));
 }

@@ -16,6 +16,8 @@ export type SupplierProduct = {
   colors: Color[];
   sizes: string[];
   in_stock: boolean;
+  /** false = يُستورد مخفيًا للمراجعة (بيانات ناقصة) */
+  active?: boolean;
   /** بيانات للفلترة فقط — لا تُحفظ في قاعدة البيانات */
   meta?: { rating?: number; reviews?: number; discount?: number; color?: string };
 };

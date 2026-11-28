@@ -73,10 +73,12 @@ async function importProducts(fd: FormData) {
       const color = it.colors[0]?.name;
       it.title_ar = color && !tr[i].title.includes(color) ? `${tr[i].title} — ${color}` : tr[i].title;
     });
+    // منتجات TEMU التي لم تُقرأ مقاساتها تُستورد مخفية حتى تراجعها (حتى لا يطلبها العميل بدون مقاس)
+    if (supplier.id === 'temu') for (const it of items) if (!it.sizes.length && category !== 'accessories' && category !== 'bags') it.active = false;
     const n = await upsertSupplierProducts(items, category);
     msg = `فحصت ${r.scanned} منتج، طابق الفلاتر ${r.matched}، وتم استيراد ${n}${!translationEnabled() ? ' (بدون ترجمة: أضف ANTHROPIC_API_KEY)' : T.lastTranslateError ? ` — تعذرت الترجمة: ${T.lastTranslateError}` : ' مع الترجمة للعربية'}`;
-    const blind = items.filter((i) => !i.colors.length && !i.sizes.length).length;
-    if (supplier.id === 'temu' && blind) msg += ` — تنبيه: ${blind} منتج بدون ألوان ومقاسات؛ افتح «فحص منتج TEMU» وأرسل صورة البيانات الخام`;
+    const hidden = items.filter((i) => i.active === false).length;
+    if (hidden) msg += ` — تنبيه: ${hidden} منتج من TEMU لم تُقرأ مقاساته فاستُورد «مخفيًا». افتح «فحص منتج TEMU» بأحد روابطه وأرسل صورة البيانات الخام، أو أضف المقاسات وفعّله يدويًا`;
   } catch (e: any) {
     msg = `خطأ: ${e?.message ?? 'غير معروف'}`;
   }
@@ -150,6 +152,7 @@ async function saveProduct(fd: FormData) {
     title_ar: String(fd.get('title_ar') ?? '').trim() || undefined,
     category: String(fd.get('category') ?? '') || undefined,
     active: fd.get('active') === 'on',
+    ...(fd.has('sizes') ? { sizes: String(fd.get('sizes')).split(/[,،]+/).map((x) => x.trim()).filter(Boolean).slice(0, 30) } : {}),
     ...(fd.has('discount') ? { discount_pct: pct / 100, discount_until: until ? new Date(`${until}T23:59:59+02:00`).toISOString() : null } : {}),
   });
   } catch (e: any) {
@@ -170,7 +173,7 @@ async function syncOne(fd: FormData) {
     const sup = getSupplier(p.supplier);
     const r = (await sup.checkMany?.([p.supplier_url]))?.get(p.supplier_product_id ?? '');
     if (!r) throw new Error('لم يرجع المورد بيانات هذا المنتج — جرّب لاحقًا أو افتح رابطه');
-    await applySync(id, { cost: r.cost, in_stock: r.in_stock, sizes: r.sizes, ...(r.images.length ? { images: r.images } : {}) });
+    await applySync(id, { cost: r.cost, in_stock: r.in_stock, ...(r.sizes.length || !r.in_stock ? { sizes: r.sizes } : {}), ...(r.images.length ? { images: r.images } : {}) });
     const changed = Math.abs(r.cost - p.cost) > 0.009;
     msg = `تم تحديث "${p.title_ar}": ${changed ? `السعر تغيّر من ${p.cost} إلى ${r.cost} ${p.currency}` : 'السعر لم يتغير'} — ${r.in_stock ? 'متوفر' : 'غير متوفر'}`;
   } catch (e: any) {
@@ -285,6 +288,8 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
                           <input type="checkbox" name="active" defaultChecked={p.active} /> معروض
                         </label>
                       </div>
+                      <input name="sizes" className="input" dir="ltr" style={{ minHeight: 34, fontSize: 13, padding: '4px 8px', borderColor: p.sizes.length ? undefined : '#c2560c' }}
+                        defaultValue={p.sizes.join(', ')} placeholder="المقاسات: S, M, L أو 40, 41, 42" aria-label="المقاسات المتاحة" title="المقاسات المتاحة — افصل بينها بفاصلة" />
                       <div className="row-form" style={{ fontSize: 13 }}>
                         <label style={{ display: 'flex', gap: 4, alignItems: 'center' }}>خصم
                           <input name="discount" type="number" min="0" max="90" step="1" className="input" dir="ltr" style={{ width: 70, minHeight: 34, padding: '4px 8px' }}
