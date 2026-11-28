@@ -46,7 +46,7 @@ button, input, select, textarea { font-family: inherit; font-size: 15px; }
 
 /* ---------- المتجر ---------- */
 .store-header { background: var(--sea); color: var(--ivory); position: sticky; top: 0; z-index: 10; }
-.store-header .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 64px; }
+.store-header .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 84px; padding: 8px 0; }
 .icon-btn { width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; border-radius: 22px; background: transparent; border: 0; color: inherit; position: relative; cursor: pointer; }
 .badge { position: absolute; top: 4px; left: 4px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; background: var(--gold-light); color: var(--sea); font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
 .search { display: flex; align-items: center; gap: 8px; background: var(--ivory); color: var(--ink); border-radius: 12px; padding: 0 14px; height: 46px; margin-bottom: 14px; }

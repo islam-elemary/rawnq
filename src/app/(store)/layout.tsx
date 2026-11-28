@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { CartProvider, CartBadge } from '@/components/cart';
-import { Icon, Logo } from '@/components/ui';
+import { Icon, Logo, SLOGAN_EN, TAGLINE_AR } from '@/components/ui';
 
 export default async function StoreLayout({ children }: { children: React.ReactNode }) {
   const wa = process.env.NEXT_PUBLIC_WHATSAPP;
@@ -9,7 +9,7 @@ export default async function StoreLayout({ children }: { children: React.ReactN
       <header className="store-header">
         <div className="container">
           <div className="row">
-            <Link href="/" aria-label="رونق — الرئيسية"><Logo size={28} /></Link>
+            <Link href="/" aria-label="رَوْنَق RAWNQ — الرئيسية"><Logo size={40} full /></Link>
             <Link href="/cart" className="icon-btn" aria-label="السلة">
               <Icon name="bag" color="#f7f4ec" />
               <CartBadge />
@@ -24,7 +24,8 @@ export default async function StoreLayout({ children }: { children: React.ReactN
       <main className="container">{children}</main>
       <footer className="footer">
         <div><Link href="/policy" style={{ color: '#1e6fa8' }}>سياسة الدفع والتوصيل والاسترجاع والإلغاء</Link></div>
-        <div>© رونق RAWNQ — أزياء تليق بك</div>
+        <div>© رَوْنَق RAWNQ — {TAGLINE_AR}</div>
+        <div dir="ltr" style={{ letterSpacing: 1.5, fontSize: 12 }}>{SLOGAN_EN}</div>
       </footer>
       <nav className="bottom-nav" aria-label="التنقل">
         <Link href="/"><Icon name="home" />الرئيسية</Link>

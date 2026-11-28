@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { getCategories, listStoreProducts } from '@/lib/data';
 import { formatEGP } from '@/lib/pricing';
-import { ProductImage, Star } from '@/components/ui';
+import { ProductImage, SLOGAN_EN, Star, TAGLINE_AR } from '@/components/ui';
 
 export const dynamic = 'force-dynamic';
 
@@ -25,7 +25,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ c
         <section className="hero">
           <div style={{ position: 'absolute', left: -30, bottom: -40, opacity: 0.18 }}><Star size={170} /></div>
           <div>
-            <h1 className="kufi">أزياء تليق بك</h1>
+            <h1 className="kufi">{TAGLINE_AR}</h1>
+            <div dir="ltr" style={{ letterSpacing: 2, fontSize: 13, color: '#d9b45a', margin: '4px 0 6px', textAlign: 'right' }}>{SLOGAN_EN}</div>
             <p>تشكيلات مختارة بعناية — ملابس نسائية ورجالية وأطفال وإكسسوارات</p>
           </div>
           <Link href="/?c=women" className="btn btn-gold" style={{ alignSelf: 'flex-start' }}>تسوّق الآن</Link>

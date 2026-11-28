@@ -8,12 +8,31 @@ export function Star({ size = 20, color = '#d9b45a' }: { size?: number; color?: 
   );
 }
 
-export function Logo({ size = 28, light = true, sub }: { size?: number; light?: boolean; sub?: string }) {
+export const SLOGAN_EN = 'Elegance • Beauty • Distinction';
+export const TAGLINE_AR = 'اسم واحد، أناقة بلغات العالم';
+
+/** الشعار: نجمة + رَوْنَق + RAWNQ. full = يعرض الاسم الإنجليزي والشعار تحته */
+export function Logo({ size = 28, light = true, sub, full = false }: { size?: number; light?: boolean; sub?: string; full?: boolean }) {
+  const main = light ? '#f7f4ec' : '#0b3a5b';
+  const gold = light ? '#d9b45a' : '#b8913a';
   return (
-    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-      <Star size={Math.round(size * 0.65)} color={light ? '#d9b45a' : '#b8913a'} />
-      <span className="kufi" style={{ fontWeight: 700, fontSize: size, lineHeight: 1, color: light ? '#f7f4ec' : '#0b3a5b' }}>
-        رونق
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: Math.round(size * 0.3) }}>
+      <Star size={Math.round(size * 0.7)} color={gold} />
+      <span style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center', lineHeight: 1 }}>
+        <span style={{ display: 'inline-flex', alignItems: 'baseline', gap: Math.round(size * 0.3) }}>
+          <span className="kufi" style={{ fontWeight: 700, fontSize: size, color: main }}>رَوْنَق</span>
+          {full && <span style={{ fontSize: Math.round(size * 0.42), color: gold, opacity: 0.9 }}>|</span>}
+          {full && (
+            <span className="kufi" dir="ltr" style={{ fontWeight: 500, fontSize: Math.round(size * 0.55), letterSpacing: Math.round(size * 0.12), color: gold }}>
+              RAWNQ
+            </span>
+          )}
+        </span>
+        {full && (
+          <span dir="ltr" style={{ fontSize: Math.max(9, Math.round(size * 0.28)), letterSpacing: 1.5, color: light ? '#b7cfe3' : '#566575', marginTop: Math.round(size * 0.22), whiteSpace: 'nowrap' }}>
+            {SLOGAN_EN}
+          </span>
+        )}
       </span>
       {sub && <span style={{ fontSize: 12, color: '#9db8d0', marginInlineStart: 4 }}>{sub}</span>}
     </span>

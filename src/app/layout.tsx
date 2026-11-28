@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'رونق | RAWNQ — أزياء تليق بك',
+  title: 'رَوْنَق | RAWNQ — Elegance • Beauty • Distinction',
   description: 'متجر رونق للأزياء — ملابس نسائية ورجالية وأطفال وإكسسوارات، توصيل لكل محافظات مصر.',
 };
 
