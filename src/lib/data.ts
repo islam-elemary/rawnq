@@ -74,6 +74,12 @@ function mem(): Mem {
       orders: [],
       nextOrderId: 1001,
     };
+    // منتج تجريبي بسعر مختلف لكل لون
+    g.__rawnq.products[0].colors = [
+      { name: 'أزرق داكن', hex: '#1d3557', cost: 9, sizes: ['S', 'M', 'L'] },
+      { name: 'بيج', hex: '#d8c6a3', cost: 12, sizes: ['M', 'L', 'XL'] },
+      { name: 'أسود', hex: '#1b1b1b', cost: 9, sizes: ['S', 'M'] },
+    ];
   }
   return g.__rawnq;
 }
@@ -147,7 +153,12 @@ export function applyPricing(products: Product[], cats: Category[], s: Settings)
   return products.map((p) => {
     const c = byslug.get(p.category) ?? def!;
     const r = priceProduct(p.cost, c.margin, s);
-    return { ...p, price: r.price, unitCost: r.totalCost, categoryName: c.name_ar };
+    const colors = p.colors.map((col) => {
+      if (!col.cost) return col;
+      const cr = priceProduct(col.cost, c.margin, s);
+      return { ...col, price: cr.price, unitCost: cr.totalCost };
+    });
+    return { ...p, colors, price: r.price, unitCost: r.totalCost, categoryName: c.name_ar };
   });
 }
 
@@ -235,9 +246,10 @@ export async function createOrder(input: NewOrderInput): Promise<number> {
     const p = store.find((x) => x.id === it.product_id);
     if (!p) throw new Error('أحد المنتجات لم يعد متاحًا');
     const qty = Math.max(1, Math.min(10, Math.floor(it.qty)));
+    const col = p.colors.find((c) => c.name === it.color);
     return {
       product_id: p.id, title: p.title_ar, color: it.color ?? null, size: it.size ?? null, qty,
-      unit_price: p.price, unit_cost: p.unitCost, supplier_url: p.supplier_url,
+      unit_price: col?.price ?? p.price, unit_cost: col?.unitCost ?? p.unitCost, supplier_url: col?.url || p.supplier_url,
     };
   });
   const total = items.reduce((a, i) => a + i.unit_price * i.qty, 0);

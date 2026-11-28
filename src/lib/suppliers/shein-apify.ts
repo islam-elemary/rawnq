@@ -43,7 +43,7 @@ function colorsOf(r: any): SupplierProduct['colors'] {
     .filter(Boolean)
     .map(abs);
   const unique = [...new Set(swatches)];
-  if (unique.length >= 2) return unique.map((image, i) => ({ name: `اللون ${i + 1}`, hex: '#c9c2b2', image }));
+  if (unique.length >= 2) return unique.map((image, i) => ({ name: `اللون ${i + 1}`, hex: '#c9c2b2', image, approx: i > 0 }));
   return r.color ? [{ name: String(r.color), hex: '#c9c2b2', ...(unique[0] ? { image: unique[0] } : {}) }] : [];
 }
 
@@ -79,6 +79,7 @@ function normalize(r: any): SupplierProduct | null {
       rating: r.rating != null ? num(r.rating) : undefined,
       reviews: r.reviewsCount != null ? num(r.reviewsCount) : undefined,
       discount: r.discountPercent != null ? num(r.discountPercent) : undefined,
+      color: r.color ? String(r.color) : undefined,
     },
   };
 }
@@ -122,29 +123,61 @@ export const sheinApify: SupplierAdapter = {
     }
     // 2) فلترة سريعة قبل التفاصيل — ندفع تكلفة التفاصيل للمنتجات المطابقة فقط
     // نفس الموديل بألوان مختلفة = منتج واحد (الألوان الأخرى تظهر كعينات داخل الصفحة)
-    const seen = new Set<string>();
-    const unique = candidates.filter((p) => {
+    // نفس الموديل بألوان مختلفة = منتج واحد، وكل لون يحتفظ بسعره وصوره ومقاساته ورابطه
+    const MAX_COLORS = 6;
+    const groups = new Map<string, SupplierProduct[]>();
+    for (const p of candidates) {
       const key = p.spu || p.supplier_product_id;
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
-    const matched = unique.filter((p) => !accept || accept(p));
-    const picked = matched.slice(0, filtering ? Math.min(matched.length, max * 2) : max);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key)!.push(p);
+    }
+    const limit = filtering ? max * 2 : max;
+    let matched = 0;
+    const picked: SupplierProduct[][] = [];
+    for (const variants of groups.values()) {
+      const ok = variants.filter((v) => !accept || accept(v));
+      if (!ok.length) continue;
+      matched++;
+      if (picked.length < limit) picked.push(ok.slice(0, MAX_COLORS));
+    }
     if (!picked.length) return { items: [], scanned: candidates.length, matched: 0 };
 
-    // 3) التفاصيل: المقاسات المتوفرة والصور الكاملة
-    const urls = picked.map((p) => p.supplier_url).filter(Boolean);
+    // 3) التفاصيل لكل لون: المقاسات المتوفرة والصور الكاملة
+    const urls = picked.flat().map((p) => p.supplier_url).filter(Boolean);
     const details = urls.length ? await runActor({ productUrls: urls, maxItems: urls.length }) : [];
     const byId = new Map(details.map((d) => [String(d.id ?? ''), normalize(d)]));
-    const full = picked
-      .map((p) => {
-        const d = byId.get(p.supplier_product_id);
-        return d ? { ...d, spu: d.spu ?? p.spu, meta: { ...p.meta, ...Object.fromEntries(Object.entries(d.meta ?? {}).filter(([, v]) => v != null)) } } : p;
-      })
-      .filter((p) => !acceptDetailed || acceptDetailed(p))
-      .slice(0, max);
-    return { items: full, scanned: candidates.length, matched: matched.length };
+    const merge = (p: SupplierProduct): SupplierProduct => {
+      const d = byId.get(p.supplier_product_id);
+      if (!d) return p;
+      const meta = { ...p.meta, ...Object.fromEntries(Object.entries(d.meta ?? {}).filter(([, v]) => v != null)) };
+      return { ...d, spu: d.spu ?? p.spu, meta };
+    };
+
+    const full: SupplierProduct[] = [];
+    for (const group of picked) {
+      const vars = group.map(merge).filter((v) => v.in_stock && (!acceptDetailed || acceptDetailed(v)));
+      if (!vars.length) continue;
+      const base = vars[0];
+      if (vars.length === 1) { full.push(base); continue; }
+      full.push({
+        ...base,
+        colors: vars.map((v, i) => ({
+          name: v.meta?.color || `اللون ${i + 1}`,
+          hex: '#c9c2b2',
+          image: v.images[0],
+          goods_id: v.supplier_product_id,
+          url: v.supplier_url,
+          cost: v.cost,
+          sizes: v.sizes,
+          images: v.images,
+          in_stock: v.in_stock,
+        })),
+        sizes: [...new Set(vars.flatMap((v) => v.sizes))],
+        in_stock: true,
+      });
+      if (full.length >= max) break;
+    }
+    return { items: full.slice(0, max), scanned: candidates.length, matched };
   },
   async check(supplierUrl) {
     const items = await runActor({ productUrls: [supplierUrl], maxItems: 1 });

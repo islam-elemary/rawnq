@@ -6,6 +6,7 @@ import { Icon } from '@/components/ui';
 import type { Color } from '@/lib/types';
 import { colorHex } from '@/lib/colors';
 import { COLOR_EVENT } from './Gallery';
+import { formatEGP } from '@/lib/pricing';
 
 type Props = { product: { id: string; title: string; price: number; image?: string; colors: Color[]; sizes: string[] } };
 
@@ -17,23 +18,40 @@ export default function AddToCart({ product }: Props) {
   const [err, setErr] = useState('');
   const [added, setAdded] = useState(false);
 
+  const sel = product.colors.find((c) => c.name === color);
+  const price = sel?.price ?? product.price;
+  const sizes = sel?.sizes?.length ? sel.sizes : product.sizes;
+  const image = sel?.images?.[0] ?? sel?.image ?? product.image;
+
+  function pick(c: Color) {
+    setColor(c.name);
+    if (size && c.sizes?.length && !c.sizes.includes(size)) setSize(undefined);
+    window.dispatchEvent(new CustomEvent(COLOR_EVENT, { detail: { image: c.image ?? null, images: c.images ?? null } }));
+  }
+
   function put(goToCart: boolean) {
-    if (product.sizes.length && !size) { setErr('اختر المقاس أولًا'); return; }
+    if (sizes.length && !size) { setErr('اختر المقاس أولًا'); return; }
     setErr('');
-    add({ product_id: product.id, title: product.title, price: product.price, image: product.image, color, size });
+    add({ product_id: product.id, title: product.title, price, image, color, size });
     if (goToCart) router.push('/cart');
     else { setAdded(true); setTimeout(() => setAdded(false), 1800); }
   }
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <div>
+        <div className="price" style={{ fontSize: 26 }}>{formatEGP(price)}</div>
+        {sel?.approx && (
+          <div className="muted" style={{ fontSize: 12 }}>سعر هذا اللون قد يختلف قليلاً، وسنؤكده معك قبل تأكيد الطلب.</div>
+        )}
+      </div>
       {product.colors.length > 0 && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           <div style={{ fontWeight: 600, fontSize: 14 }}>اللون: <span className="muted" style={{ fontWeight: 400 }}>{color}</span></div>
           <div className="swatches">
             {product.colors.map((c) => (
               <button key={c.name} type="button" aria-label={c.name} aria-pressed={color === c.name}
-                className={`swatch ${color === c.name ? 'on' : ''}`} onClick={() => { setColor(c.name); window.dispatchEvent(new CustomEvent(COLOR_EVENT, { detail: c.image ?? null })); }}>
+                className={`swatch ${color === c.name ? 'on' : ''}`} onClick={() => pick(c)}>
                 {c.image ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img src={c.image} alt="" style={{ width: '100%', height: '100%', borderRadius: 18, objectFit: 'cover', display: 'block' }} />
@@ -45,14 +63,14 @@ export default function AddToCart({ product }: Props) {
           </div>
         </div>
       )}
-      {product.sizes.length > 0 && (
+      {sizes.length > 0 && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14 }}>
             <span style={{ fontWeight: 600 }}>المقاس</span>
             <a href="#size-guide" style={{ color: '#8a6b22' }} onClick={() => { const d = document.getElementById('size-guide') as HTMLDetailsElement | null; if (d) d.open = true; }}>مرجع المقاسات</a>
           </div>
           <div className="sizes">
-            {product.sizes.map((s) => (
+            {sizes.map((s) => (
               <button key={s} type="button" aria-pressed={size === s} className={`size ${size === s ? 'on' : ''}`} onClick={() => setSize(s)}>{s}</button>
             ))}
           </div>

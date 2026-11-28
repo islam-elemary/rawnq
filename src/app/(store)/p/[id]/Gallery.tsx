@@ -15,10 +15,15 @@ export const COLOR_EVENT = 'rawnq:color';
  */
 export default function Gallery({ images, title }: { images: string[]; title: string }) {
   const [colorImg, setColorImg] = useState<string | null>(null);
+  // معرض كامل للون المختار (عند توفره)
+  const [colorImgs, setColorImgs] = useState<string[] | null>(null);
 
   useEffect(() => {
     const onColor = (e: Event) => {
-      const src = (e as CustomEvent<string | null>).detail;
+      const d = (e as CustomEvent<{ image: string | null; images: string[] | null }>).detail;
+      if (d?.images?.length) { setColorImgs(d.images); setColorImg(null); return; }
+      setColorImgs(null);
+      const src = d?.image;
       if (!src) return setColorImg(null);
       const candidates = [hiRes(src), src];
       const tryLoad = (i: number) => {
@@ -39,10 +44,10 @@ export default function Gallery({ images, title }: { images: string[]; title: st
     return () => window.removeEventListener(COLOR_EVENT, onColor);
   }, []);
 
-  const list = colorImg ? [colorImg, ...images.filter((u) => hiRes(u) !== colorImg)] : images.length ? images : [undefined];
+  const list = colorImgs ?? (colorImg ? [colorImg, ...images.filter((u) => hiRes(u) !== colorImg)] : images.length ? images : [undefined]);
 
   return (
-    <div className="gallery" key={colorImg ?? 'base'}>
+    <div className="gallery" key={colorImgs?.[0] ?? colorImg ?? 'base'}>
       {list.map((src, i) => <ProductImage key={`${src}-${i}`} src={src} alt={`${title} — صورة ${i + 1}`} />)}
     </div>
   );

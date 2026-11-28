@@ -12,8 +12,25 @@ export type Settings = {
 
 export type Category = { slug: string; name_ar: string; margin: number; sort: number };
 
-/** image: صورة عينة اللون (من المورد) عند وجود عدة ألوان للمنتج */
-export type Color = { name: string; hex: string; image?: string };
+/**
+ * لون المنتج. عند توفر بيانات اللون من المورد يكون له سعره وصوره ومقاساته ورابطه.
+ * approx: لون معروف بصورته فقط (السعر يُؤكَّد عند الطلب).
+ */
+export type Color = {
+  name: string;
+  hex: string;
+  image?: string;
+  goods_id?: string;
+  url?: string;
+  cost?: number;
+  sizes?: string[];
+  images?: string[];
+  in_stock?: boolean;
+  approx?: boolean;
+  /** سعر البيع المحسوب (لا يُحفظ) */
+  price?: number;
+  unitCost?: number;
+};
 
 export type Product = {
   id: string;

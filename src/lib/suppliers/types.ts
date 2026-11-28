@@ -17,7 +17,7 @@ export type SupplierProduct = {
   sizes: string[];
   in_stock: boolean;
   /** بيانات للفلترة فقط — لا تُحفظ في قاعدة البيانات */
-  meta?: { rating?: number; reviews?: number; discount?: number };
+  meta?: { rating?: number; reviews?: number; discount?: number; color?: string };
 };
 
 export type ImportQuery = {
