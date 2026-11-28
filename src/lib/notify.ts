@@ -27,7 +27,20 @@ function telegram() {
 }
 
 export function notifyChannels() {
-  return { whatsapp: targets().length, telegram: telegram()?.chats.length ?? 0 };
+  // ملخص آمن للإعداد (بدون كشف المفتاح) للتأكد من صحة القيمة في Vercel
+  const raw = (process.env.WHATSAPP_NOTIFY ?? '').split(',').map((t) => t.trim()).filter(Boolean);
+  const waDetails = raw.map((t) => {
+    const [phone = '', key = ''] = t.split(':').map((x) => x.trim());
+    const digits = phone.replace(/\D/g, '');
+    const problems = [
+      !t.includes(':') && 'لا توجد نقطتان (:) بين الرقم والمفتاح',
+      !/^20\d{10}$/.test(digits) && !/^\d{10,15}$/.test(digits) && 'الرقم غير صحيح',
+      /^0/.test(digits) && 'الرقم يبدأ بصفر — اكتبه بكود الدولة 20 بدون الصفر',
+      (!key || /apikey/i.test(key)) && 'المفتاح غير موجود أو ما زال كلمة APIKEY من المثال',
+    ].filter(Boolean) as string[];
+    return { phone: digits ? `+${digits.slice(0, 4)}•••${digits.slice(-3)}` : '(فارغ)', keyLen: key.length, problems };
+  });
+  return { whatsapp: targets().length, telegram: telegram()?.chats.length ?? 0, waDetails };
 }
 
 export type SendResult = { channel: string; to: string; ok: boolean; error?: string };
@@ -39,7 +52,7 @@ export async function sendOwner(text: string): Promise<SendResult[]> {
     jobs.push((async () => {
       const url = `https://api.callmebot.com/whatsapp.php?phone=${encodeURIComponent(t.phone)}&apikey=${encodeURIComponent(t.apikey)}&text=${encodeURIComponent(text)}`;
       try {
-        const res = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
+        const res = await fetch(url, { cache: 'no-store', headers: { 'user-agent': 'Mozilla/5.0 (RawnqStore)' }, signal: AbortSignal.timeout(20000) });
         const body = (await res.text()).slice(0, 300);
         const ok = res.ok && !/error|invalid|not\s+valid|apikey/i.test(body.replace(/<[^>]+>/g, ' ').slice(0, 200)) || /queued|sent/i.test(body);
         if (!ok) console.error('CallMeBot', res.status, body);
@@ -70,8 +83,8 @@ export async function sendOwner(text: string): Promise<SendResult[]> {
   return Promise.all(jobs);
 }
 
-export async function notifyNewOrder(o: Order, siteUrl?: string) {
-  if (!targets().length && !telegram()) return;
+export async function notifyNewOrder(o: Order, siteUrl?: string): Promise<SendResult[]> {
+  if (!targets().length && !telegram()) return [{ channel: '-', to: '-', ok: false, error: 'لا توجد قناة إشعارات مفعّلة (WHATSAPP_NOTIFY أو TELEGRAM_*) — أو لم يتم Redeploy بعد إضافتها' }];
 
   const fee = o.shipping_fee ?? 0;
   const lines = [
@@ -92,7 +105,7 @@ export async function notifyNewOrder(o: Order, siteUrl?: string) {
   ].filter((l) => l !== '');
   const text = lines.join('\n');
 
-  await sendOwner(text);
+  return sendOwner(text);
 }
 
 export async function notifyReturn(r: { id: number; order_id: number; title: string; qty: number; kind: string; reason: string; note: string | null; phone: string }, name: string, siteUrl?: string) {

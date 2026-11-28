@@ -688,3 +688,15 @@ export async function setReturnStatus(id: number, status: ReturnStatus) {
   if (isDemo) { const r = gc.__rq_returns!.find((x) => x.id === id); if (r) r.status = status; return; }
   check(await sb().from('returns').update({ status, updated_at: new Date().toISOString() }).eq('id', id));
 }
+
+/** تسجيل حدث على الطلب (مثل نتيجة إشعار صاحب المتجر) — لا يغيّر حالة الطلب */
+export async function logOrderEvent(orderId: number, status: string) {
+  if (isDemo) { (globalThis as any).__rq_events = [{ order_id: orderId, status, at: new Date().toISOString() }, ...((globalThis as any).__rq_events ?? [])].slice(0, 50); return; }
+  await sb().from('order_events').insert({ order_id: orderId, status });
+}
+
+export async function recentNotifyEvents(n = 10): Promise<{ order_id: number; status: string; at: string }[]> {
+  if (isDemo) return ((globalThis as any).__rq_events ?? []).slice(0, n);
+  const r = await sb().from('order_events').select('order_id, status, at').like('status', 'notify%').order('at', { ascending: false }).limit(n);
+  return r.error ? [] : (r.data as any[]);
+}

@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation';
 import { requireAdmin } from '@/lib/admin';
 import { notifyChannels, sendOwner } from '@/lib/notify';
 import { siteUrl } from '@/lib/site';
+import { recentNotifyEvents } from '@/lib/data';
 
 export const dynamic = 'force-dynamic';
 
@@ -36,6 +37,7 @@ async function findChat() {
 export default async function NotificationsPage({ searchParams }: { searchParams: Promise<{ m?: string }> }) {
   const { m } = await searchParams;
   const ch = notifyChannels();
+  const events = await recentNotifyEvents(10);
   const Badge = ({ n }: { n: number }) => <span className={`status ${n ? 'st-at_hub' : 'st-refused'}`}>{n ? `مفعّل (${n})` : 'غير مفعّل'}</span>;
   return (
     <>
@@ -47,6 +49,34 @@ export default async function NotificationsPage({ searchParams }: { searchParams
         <div>واتساب: <Badge n={ch.whatsapp} /></div>
         <div>تيليجرام: <Badge n={ch.telegram} /></div>
         <form action={sendTest} style={{ marginInlineStart: 'auto' }}><button className="btn">إرسال إشعار تجريبي الآن</button></form>
+      </section>
+
+      {ch.waDetails.length > 0 && (
+        <section className="panel">
+          <h2>فحص إعداد واتساب (WHATSAPP_NOTIFY)</h2>
+          {ch.waDetails.map((d, i) => (
+            <div key={i} style={{ fontSize: 14, padding: '4px 0' }}>
+              الرقم <b dir="ltr">{d.phone}</b> — طول المفتاح {d.keyLen} —{' '}
+              {d.problems.length ? <span style={{ color: '#8c2f17' }}>{d.problems.join('، ')}</span> : <span style={{ color: '#1e6fa8' }}>الصيغة سليمة ✓</span>}
+            </div>
+          ))}
+        </section>
+      )}
+
+      <section className="panel">
+        <h2>آخر نتائج إشعارات الطلبات</h2>
+        {events.length === 0 ? <p className="muted" style={{ margin: 0 }}>لا توجد نتائج بعد — ستظهر هنا نتيجة الإشعار مع كل طلب جديد.</p> : (
+          <div className="table-wrap"><table>
+            <thead><tr><th>الطلب</th><th>الوقت</th><th>النتيجة</th></tr></thead>
+            <tbody>{events.map((e, i) => (
+              <tr key={i}>
+                <td dir="ltr">#{e.order_id}</td>
+                <td>{new Date(e.at).toLocaleString('ar-EG', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Africa/Cairo' })}</td>
+                <td style={{ color: e.status === 'notify_ok' ? '#1e6fa8' : '#8c2f17', fontSize: 13 }}>{e.status === 'notify_ok' ? 'تم الإرسال ✓' : e.status.replace(/^notify_fail:\s*/, 'فشل: ')}</td>
+              </tr>
+            ))}</tbody>
+          </table></div>
+        )}
       </section>
 
       <div className="dash-2">

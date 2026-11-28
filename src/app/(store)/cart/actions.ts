@@ -1,7 +1,7 @@
 'use server';
 import { after } from 'next/server';
 import { headers } from 'next/headers';
-import { createOrder, evaluateCoupon, getOrder, normPhone, upsertCustomer } from '@/lib/data';
+import { createOrder, evaluateCoupon, getOrder, logOrderEvent, normPhone, upsertCustomer } from '@/lib/data';
 import { signInCustomer } from '@/lib/customer';
 import { notifyNewOrder } from '@/lib/notify';
 import type { NewOrderInput } from '@/lib/types';
@@ -18,7 +18,14 @@ export async function placeOrder(input: NewOrderInput): Promise<{ ok: true; id: 
     // إشعار واتساب لصاحب المتجر بعد إرسال الرد للعميل (لا يؤخر الطلب)
     after(async () => {
       const o = await getOrder(id);
-      if (o) await notifyNewOrder(o, site);
+      if (!o) return;
+      try {
+        const r = await notifyNewOrder(o, site);
+        // نسجل نتيجة الإشعار لتظهر في صفحة «الإشعارات» بلوحة الإدارة
+        await logOrderEvent(id, r.every((x) => x.ok) ? 'notify_ok' : `notify_fail: ${r.filter((x) => !x.ok).map((x) => `${x.channel} ${x.error}`).join(' | ')}`.slice(0, 300));
+      } catch (e: any) {
+        await logOrderEvent(id, `notify_fail: ${String(e?.message ?? e)}`.slice(0, 300));
+      }
     });
     return { ok: true, id };
   } catch (e: any) {
