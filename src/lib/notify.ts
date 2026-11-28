@@ -1,0 +1,51 @@
+import 'server-only';
+import { formatEGP } from './pricing.ts';
+import { PAYMENT_LABELS } from './policy.ts';
+import type { Order } from './types.ts';
+
+/**
+ * إشعار واتساب لصاحب المتجر عند كل طلب جديد عبر CallMeBot (مجاني للاستخدام الشخصي).
+ * WHATSAPP_NOTIFY = "201xxxxxxxxx:APIKEY" — ويمكن أكثر من رقم مفصولة بفاصلة.
+ */
+export async function notifyNewOrder(o: Order, siteUrl?: string) {
+  const targets = (process.env.WHATSAPP_NOTIFY ?? '')
+    .split(',')
+    .map((t) => t.trim())
+    .filter(Boolean)
+    .map((t) => {
+      const [phone, apikey] = t.split(':').map((x) => x.trim());
+      return { phone: phone.startsWith('+') ? phone : `+${phone}`, apikey };
+    })
+    .filter((t) => t.phone.length > 5 && t.apikey);
+  if (!targets.length) return;
+
+  const fee = o.shipping_fee ?? 0;
+  const lines = [
+    `🛍️ *طلب جديد #${o.id}* — رونق`,
+    `👤 ${o.customer_name} — ${o.phone}`,
+    `📍 ${o.area} — ${o.address}`,
+    '',
+    ...o.items.map((i) => `• ${i.qty}× ${i.title}${[i.color, i.size].filter(Boolean).length ? ` (${[i.color, i.size].filter(Boolean).join(' · ')})` : ''} — ${formatEGP(i.unit_price)}`),
+    '',
+    `المنتجات: ${formatEGP(o.total)}`,
+    `التوصيل: ${o.free_shipping ? 'مجاني' : formatEGP(fee)}`,
+    `*الإجمالي: ${formatEGP(o.total + fee)}*`,
+    o.payment_method ? `💳 ${PAYMENT_LABELS[o.payment_method]} — المقدّم المطلوب: ${formatEGP(o.deposit ?? 0)}` : '',
+    `💰 الربح المتوقع: ${formatEGP(o.total - o.total_cost)}`,
+    o.notes ? `📝 ${o.notes}` : '',
+    siteUrl ? `\n${siteUrl}/admin/orders?s=pending_confirmation` : '',
+  ].filter((l) => l !== '');
+  const text = lines.join('\n');
+
+  await Promise.all(
+    targets.map(async (t) => {
+      const url = `https://api.callmebot.com/whatsapp.php?phone=${encodeURIComponent(t.phone)}&apikey=${encodeURIComponent(t.apikey)}&text=${encodeURIComponent(text)}`;
+      try {
+        const res = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
+        if (!res.ok) console.error('CallMeBot', res.status, (await res.text()).slice(0, 200));
+      } catch (e) {
+        console.error('CallMeBot', e);
+      }
+    }),
+  );
+}
