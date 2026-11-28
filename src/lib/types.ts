@@ -99,6 +99,7 @@ export type Order = {
   payment_method?: 'cod' | 'instapay' | null;
   deposit?: number | null;
   free_shipping?: boolean | null;
+  shipping_fee?: number | null;
 };
 
 export type NewOrderInput = {

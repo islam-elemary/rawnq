@@ -18,7 +18,7 @@ export default async function OrderDone({ params, searchParams }: { params: Prom
         {pay === 'cod'
           ? `لتأكيد الطلب حوّل المقدّم (${amount}) عبر InstaPay${instapay ? ` إلى ${instapay}` : ''}، والباقي يُدفع عند الاستلام.`
           : `لتأكيد الطلب حوّل ${amount} عبر InstaPay${instapay ? ` إلى ${instapay}` : ''}.`}
-        {' '}ثم أرسل صورة التحويل على واتساب مع رقم الطلب. وسنبلغك بتكلفة التوصيل (إن وجدت) قبل التأكيد.
+        {' '}ثم أرسل صورة التحويل على واتساب مع رقم الطلب. المبلغ يشمل تكلفة التوصيل.
       </p>
       <div style={{ display: 'flex', gap: 10 }}>
         <Link href="/" className="btn">متابعة التسوق</Link>

@@ -16,6 +16,29 @@ export const GOVERNORATES = [
 export const MENOUFIA = 'المنوفية';
 export const OTHER_CITY = 'مدينة أو مركز آخر';
 
+export type ShippingZone = { slug: string; name_ar: string; fee: number; governorates: string[]; sort: number };
+
+/** المناطق الافتراضية (تُستخدم إن لم يُشغَّل migration-004 بعد) — قابلة للتعديل من لوحة الإدارة */
+export const DEFAULT_ZONES: ShippingZone[] = [
+  { slug: 'courier', name_ar: 'مناطق مندوب رونق (أشمون، منوف، شبين الكوم)', fee: 30, governorates: [], sort: 0 },
+  { slug: 'cairo', name_ar: 'القاهرة الكبرى', fee: 65, governorates: ['القاهرة', 'الجيزة', 'القليوبية'], sort: 1 },
+  { slug: 'delta', name_ar: 'الإسكندرية والدلتا', fee: 70, governorates: ['الإسكندرية', 'المنوفية', 'الغربية', 'الدقهلية', 'الشرقية', 'كفر الشيخ', 'البحيرة', 'دمياط'], sort: 2 },
+  { slug: 'canal', name_ar: 'مدن القناة', fee: 80, governorates: ['بورسعيد', 'الإسماعيلية', 'السويس'], sort: 3 },
+  { slug: 'upper', name_ar: 'الصعيد', fee: 95, governorates: ['الفيوم', 'بني سويف', 'المنيا', 'أسيوط', 'سوهاج', 'قنا', 'الأقصر', 'أسوان'], sort: 4 },
+  { slug: 'remote', name_ar: 'المناطق النائية', fee: 120, governorates: ['البحر الأحمر', 'الوادي الجديد', 'مطروح', 'شمال سيناء', 'جنوب سيناء'], sort: 5 },
+];
+
+/** تكلفة التوصيل: مناطق المندوب أولاً، ثم منطقة المحافظة. null = غير محددة */
+export function shippingQuote(
+  subtotal: number, governorate: string, area: string, zones: ShippingZone[], courierAreas: string[],
+): { fee: number; zone: ShippingZone | null; free: boolean } {
+  const zone = courierAreas.includes(area)
+    ? zones.find((z) => z.slug === 'courier') ?? null
+    : zones.find((z) => z.slug !== 'courier' && z.governorates.includes(governorate)) ?? null;
+  const free = freeShipping(subtotal);
+  return { zone, free, fee: free || !zone ? 0 : Number(zone.fee) };
+}
+
 export type PaymentMethod = 'cod' | 'instapay';
 export const PAYMENT_LABELS: Record<PaymentMethod, string> = {
   cod: 'الدفع عند الاستلام',
@@ -47,7 +70,7 @@ export const POLICY: { title: string; items: string[] }[] = [
     items: [
       'التوصيل متاح لجميع محافظات جمهورية مصر العربية.',
       'يتحمل المشتري تكلفة التوصيل، ويتم تحديدها وفقاً لموقع وعنوان التسليم داخل محافظات مصر.',
-      'يتم إبلاغ العميل بتكلفة التوصيل قبل تأكيد الطلب.',
+      'تظهر تكلفة التوصيل للعميل في سلة المشتريات حسب المحافظة قبل تأكيد الطلب.',
       `الشحن مجاني للطلبات التي تتعدى قيمتها ${FREE_SHIPPING_MIN.toLocaleString('en-US')} جنيه مصري.`,
       'يلتزم العميل بتوفير بيانات صحيحة وكاملة لعنوان التسليم ورقم الهاتف لضمان إتمام عملية التوصيل.',
     ],
@@ -80,7 +103,7 @@ export const POLICY: { title: string; items: string[] }[] = [
 /** مختصر السياسة أسفل كل منتج */
 export const POLICY_SUMMARY = [
   `الدفع: عند الاستلام (مع مقدّم ${COD_DEPOSIT * 100}% عند التأكيد) أو عبر InstaPay.`,
-  `التوصيل لكل محافظات مصر، ومجاني للطلبات فوق ${FREE_SHIPPING_MIN.toLocaleString('en-US')} ج.م.`,
+  `التوصيل لكل محافظات مصر (تبدأ تكلفته من 30 ج.م وتظهر في السلة)، ومجاني للطلبات فوق ${FREE_SHIPPING_MIN.toLocaleString('en-US')} ج.م.`,
   `الاسترجاع والاستبدال خلال ${RETURN_DAYS} يوماً من الاستلام وفق قانون حماية المستهلك.`,
   'الإلغاء متاح قبل شحن الطلب أو بدء تجهيزه عبر خدمة العملاء.',
 ];

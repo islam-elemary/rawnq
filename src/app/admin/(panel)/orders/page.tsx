@@ -55,7 +55,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
               <tbody>
                 {orders.map((o) => {
                   const nx = nextStatus(o.status);
-                  const confirmMsg = `مرحبًا ${o.customer_name}، معك رونق. نؤكد طلبك رقم ${o.id} بإجمالي ${formatEGP(o.total)}${o.payment_method ? ` (${PAYMENT_LABELS[o.payment_method]}، المقدّم المطلوب ${formatEGP(o.deposit ?? 0)})` : ''}${o.free_shipping ? ' والشحن مجاني' : ''}. هل نؤكد الطلب؟`;
+                  const confirmMsg = `مرحبًا ${o.customer_name}، معك رونق. نؤكد طلبك رقم ${o.id} بإجمالي ${formatEGP(o.total)}${o.payment_method ? ` (${PAYMENT_LABELS[o.payment_method]}، المقدّم المطلوب ${formatEGP(o.deposit ?? 0)})` : ''}${o.free_shipping ? ' والشحن مجاني' : o.shipping_fee ? ` + توصيل ${formatEGP(o.shipping_fee)}` : ''}. هل نؤكد الطلب؟`;
                   return (
                     <tr key={o.id}>
                       <td dir="ltr">#{o.id}<div className="muted" style={{ fontSize: 12 }}>{new Date(o.created_at).toLocaleDateString('ar-EG')}</div></td>
@@ -67,7 +67,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                           <div style={{ fontSize: 12, marginTop: 4 }}>
                             <span className="status st-confirmed">{PAYMENT_LABELS[o.payment_method]}</span>{' '}
                             مقدّم مطلوب: <b>{formatEGP(o.deposit ?? 0)}</b>
-                            {o.free_shipping ? <> — <b style={{ color: '#1e6fa8' }}>شحن مجاني</b></> : ' — يتحمل العميل التوصيل'}
+                            {o.free_shipping ? <> — <b style={{ color: '#1e6fa8' }}>شحن مجاني (على رونق)</b></> : <> — توصيل <b>{formatEGP(o.shipping_fee ?? 0)}</b> (الإجمالي {formatEGP(o.total + (o.shipping_fee ?? 0))})</>}
                           </div>
                         )}
                         {o.notes && <div className="muted" style={{ fontSize: 12 }}>ملاحظة: {o.notes}</div>}

@@ -17,6 +17,7 @@ const links = [
   { href: '/admin/orders', icon: 'list', label: 'الطلبات' },
   { href: '/admin/products', icon: 'bag', label: 'المنتجات والاستيراد' },
   { href: '/admin/pricing', icon: 'percent', label: 'التسعير والهوامش' },
+  { href: '/admin/shipping', icon: 'truck', label: 'أسعار التوصيل' },
 ];
 
 export default async function PanelLayout({ children }: { children: React.ReactNode }) {

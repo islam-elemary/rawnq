@@ -7,11 +7,11 @@ import { Icon, ProductImage } from '@/components/ui';
 import { formatEGP } from '@/lib/pricing';
 import {
   COD_DEPOSIT, COD_MAX, COD_MIN, FREE_SHIPPING_MIN, GOVERNORATES, MENOUFIA, OTHER_CITY, UNCLAIMED_DAYS,
-  codEligibility, freeShipping, type PaymentMethod,
+  codEligibility, shippingQuote, type PaymentMethod, type ShippingZone,
 } from '@/lib/policy';
 import { placeOrder } from './actions';
 
-export default function CartView({ areas, instapay }: { areas: string[]; instapay?: string }) {
+export default function CartView({ areas, zones, instapay }: { areas: string[]; zones: ShippingZone[]; instapay?: string }) {
   const cart = useCart();
   const router = useRouter();
   const [err, setErr] = useState('');
@@ -31,10 +31,13 @@ export default function CartView({ areas, instapay }: { areas: string[]; instapa
 
   const subtotal = cart.total;
   const area = gov === MENOUFIA ? city : gov;
-  const free = freeShipping(subtotal);
+  const quote = shippingQuote(subtotal, gov, area, zones, areas);
+  const free = quote.free;
+  const fee = area ? quote.fee : 0;
+  const grand = subtotal + fee;
   const cod = codEligibility(subtotal, area, areas);
   const method: PaymentMethod = pay === 'cod' && !cod.ok ? 'instapay' : pay;
-  const deposit = method === 'cod' ? Math.ceil(subtotal * COD_DEPOSIT) : subtotal;
+  const deposit = method === 'cod' ? Math.ceil(grand * COD_DEPOSIT) : grand;
   const remainingForFree = Math.max(0, FREE_SHIPPING_MIN + 1 - subtotal);
 
   function submit(fd: FormData) {
@@ -98,7 +101,9 @@ export default function CartView({ areas, instapay }: { areas: string[]; instapa
           <div>
             <b>مكان الشحن:</b>{' '}
             {area ? `${gov}${gov === MENOUFIA ? ` — ${city}` : ''}` : 'اختر المحافظة في بيانات التوصيل'}
-            {!free && area && <span className="muted"> — سنبلغك بتكلفة التوصيل قبل تأكيد الطلب</span>}
+            {area && (
+              <span> — تكلفة التوصيل: <b style={{ color: free ? '#1e6fa8' : undefined }}>{free ? 'مجاناً' : quote.zone ? formatEGP(fee) : 'تُحدد على واتساب'}</b></span>
+            )}
           </div>
         </div>
 
@@ -150,7 +155,7 @@ export default function CartView({ areas, instapay }: { areas: string[]; instapa
             <span>
               <b>الدفع عند الاستلام</b>
               <div className="muted" style={{ fontSize: 13 }}>
-                {cod.ok ? `مقدّم ${COD_DEPOSIT * 100}% (${formatEGP(Math.ceil(subtotal * COD_DEPOSIT))}) عند التأكيد، والباقي عند الاستلام` : area ? cod.reason : 'اختر المحافظة أولاً'}
+                {cod.ok ? `مقدّم ${COD_DEPOSIT * 100}% (${formatEGP(Math.ceil(grand * COD_DEPOSIT))}) عند التأكيد، والباقي عند الاستلام` : area ? cod.reason : 'اختر المحافظة أولاً'}
               </div>
             </span>
           </label>
@@ -166,19 +171,24 @@ export default function CartView({ areas, instapay }: { areas: string[]; instapa
         </fieldset>
 
         <div className="info-box" style={{ background: '#e6f0f8', border: 0 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>المنتجات</span><span>{formatEGP(subtotal)}</span></div>
+          <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+            <span>التوصيل</span>
+            <span>{!area ? 'اختر المحافظة' : free ? 'مجاناً' : formatEGP(fee)}</span>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700, borderTop: '1px solid #c9dcee', paddingTop: 6 }}>
+            <span>الإجمالي</span><span>{formatEGP(grand)}</span>
+          </div>
           <div>
             المطلوب الآن: <b>{formatEGP(deposit)}</b>
-            {method === 'cod' && <> — والباقي {formatEGP(subtotal - deposit)} عند الاستلام</>}
-          </div>
-          <div className="muted" style={{ fontSize: 13 }}>
-            {free ? 'الشحن مجاني لهذا الطلب.' : 'تكلفة التوصيل حسب العنوان، وسنبلغك بها على واتساب قبل التأكيد.'}
+            {method === 'cod' && <> — والباقي {formatEGP(grand - deposit)} عند الاستلام</>}
           </div>
         </div>
         <div className="muted" style={{ fontSize: 12 }}>
           بإتمام الطلب أنت توافق على <Link href="/policy" style={{ color: '#1e6fa8' }}>سياسة الدفع والتوصيل والاسترجاع والإلغاء</Link>.
         </div>
         {err && <div className="error" role="alert">{err}</div>}
-        <button className="btn" disabled={pending} style={{ minHeight: 52 }}>{pending ? 'جاري إرسال الطلب...' : `تأكيد الطلب — ${formatEGP(subtotal)}`}</button>
+        <button className="btn" disabled={pending} style={{ minHeight: 52 }}>{pending ? 'جاري إرسال الطلب...' : `تأكيد الطلب — ${formatEGP(grand)}`}</button>
       </form>
     </div>
   );

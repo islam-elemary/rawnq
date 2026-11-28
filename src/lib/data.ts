@@ -5,7 +5,7 @@ import type {
   Category, NewOrderInput, Order, OrderStatus, PricedProduct, Product, Settings,
 } from './types.ts';
 import type { SupplierProduct } from './suppliers/types.ts';
-import { COD_DEPOSIT, GOVERNORATES, PAYMENT_LABELS, codEligibility, freeShipping } from './policy.ts';
+import { COD_DEPOSIT, DEFAULT_ZONES, GOVERNORATES, PAYMENT_LABELS, codEligibility, freeShipping, shippingQuote, type ShippingZone } from './policy.ts';
 
 /* ------------------------------------------------------------------ */
 /* الاتصال: Supabase إن وُجدت الإعدادات، وإلا وضع العرض التجريبي     */
@@ -109,6 +109,23 @@ export async function getAreas(): Promise<string[]> {
   if (isDemo) return mem().areas;
   const d = check(await sb().from('delivery_areas').select('name_ar').eq('active', true).order('id'));
   return (d as any[]).map((a) => a.name_ar);
+}
+
+/* ------------------------------ مناطق الشحن ------------------------------ */
+
+let memZones: ShippingZone[] | null = null;
+
+export async function getShippingZones(): Promise<ShippingZone[]> {
+  if (isDemo) return (memZones ??= DEFAULT_ZONES.map((z) => ({ ...z })));
+  const r = await sb().from('shipping_zones').select('*').order('sort');
+  if (r.error || !r.data?.length) return DEFAULT_ZONES; // قبل تشغيل migration-004
+  return (r.data as any[]).map((z) => ({ ...z, fee: +z.fee, governorates: z.governorates ?? [] }));
+}
+
+export async function updateZoneFee(slug: string, fee: number) {
+  if (!(fee >= 0 && fee < 10000)) throw new Error('سعر غير صالح');
+  if (isDemo) { const z = (await getShippingZones()).find((x) => x.slug === slug); if (z) z.fee = fee; return; }
+  check(await sb().from('shipping_zones').update({ fee }).eq('slug', slug));
 }
 
 /* ------------------------------ المنتجات ------------------------------ */
@@ -229,11 +246,14 @@ export async function createOrder(input: NewOrderInput): Promise<number> {
     const el = codEligibility(total, input.area, await getAreas());
     if (!el.ok) throw new Error(`الدفع عند الاستلام غير متاح لهذا الطلب: ${el.reason}`);
   }
+  const ship = shippingQuote(total, input.governorate, input.area, await getShippingZones(), await getAreas());
+  const grand = total + ship.fee;
   const extra = {
     governorate: input.governorate,
     payment_method: input.payment_method,
-    deposit: input.payment_method === 'cod' ? Math.ceil(total * COD_DEPOSIT) : total,
+    deposit: input.payment_method === 'cod' ? Math.ceil(grand * COD_DEPOSIT) : grand,
     free_shipping: freeShipping(total),
+    shipping_fee: ship.fee,
   };
   const area = input.governorate === input.area ? input.area : `${input.governorate} — ${input.area}`;
   const base = { customer_name: name, phone, area, address: input.address.trim(), notes: input.notes?.trim() || null, total, total_cost };
@@ -247,7 +267,7 @@ export async function createOrder(input: NewOrderInput): Promise<number> {
   // الأعمدة الجديدة تحتاج migration-003؛ إن لم تُشغَّل بعد نحفظ البيانات في الملاحظات بدلها
   let r = await sb().from('orders').insert({ ...base, ...extra }).select('id').single();
   if (r.error && /column/i.test(r.error.message)) {
-    const note = `[${PAYMENT_LABELS[extra.payment_method]} — مقدّم ${extra.deposit} ج.م${extra.free_shipping ? ' — شحن مجاني' : ''}]`;
+    const note = `[${PAYMENT_LABELS[extra.payment_method]} — مقدّم ${extra.deposit} ج.م — ${extra.free_shipping ? 'شحن مجاني' : `توصيل ${extra.shipping_fee} ج.م`}]`;
     r = await sb().from('orders').insert({ ...base, notes: [note, base.notes].filter(Boolean).join(' ') }).select('id').single();
   }
   const o = check(r) as any;
