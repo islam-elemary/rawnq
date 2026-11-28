@@ -37,7 +37,7 @@ async function importProducts(fd: FormData) {
 
   let msg: string;
   try {
-    if (!url) throw new Error('الصق رابط قسم من SHEIN');
+    if (!url) throw new Error(`الصق رابط قسم من ${supplier.name}`);
     const [settings, cats, existing] = await Promise.all([getSettings(), getCategories(), onlyNew ? listAllProducts() : Promise.resolve([])]);
     const margin = (cats.find((c) => c.slug === category) ?? cats.find((c) => c.slug === 'default'))?.margin ?? 0.2;
     const have = new Set(existing.map((p) => p.supplier_product_id));
@@ -195,7 +195,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
           <div className="field"><label htmlFor="supplier">المورد</label>
             <select id="supplier" name="supplier" className="input">{Object.values(suppliers).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
           </div>
-          <div className="field"><label htmlFor="url">رابط قسم من SHEIN</label><input id="url" name="url" className="input" dir="ltr" placeholder="رابط قسم فرعي أو رقم القسم مثل 12472" /></div>
+          <div className="field"><label htmlFor="url">رابط القسم أو المنتج من المورد</label><input id="url" name="url" className="input" dir="ltr" placeholder="SHEIN: رابط قسم أو رقم مثل 12472 — TEMU: رابط قسم ‎-o3-‎ أو منتج ‎-g-‎" /></div>
           
           <div className="field"><label htmlFor="category">يُضاف إلى قسم</label>
             <select id="category" name="category" className="input">{cats.map((c) => <option key={c.slug} value={c.slug}>{c.name_ar}</option>)}</select>
@@ -264,7 +264,10 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
               {products.map((p) => (
                 <tr key={p.id}>
                   <td style={{ width: 28 }}><input type="checkbox" name="ids" value={p.id} form="bulk-delete" aria-label={`تحديد ${p.title_ar}`} /></td>
-                  <td style={{ width: 56 }}><div style={{ width: 48 }}><ProductImage src={p.images[0]} alt="" /></div></td>
+                  <td style={{ width: 56 }}>
+                    <div style={{ width: 48 }}><ProductImage src={p.images[0]} alt="" /></div>
+                    <a href={p.supplier_url ?? '#'} target="_blank" rel="noreferrer" style={{ fontSize: 11, fontWeight: 700, color: p.supplier === 'temu' ? '#c2560c' : '#0b3a5b' }}>{suppliers[p.supplier]?.name ?? p.supplier}</a>
+                  </td>
                   <td style={{ minWidth: 260 }} colSpan={1}>
                     <form action={saveProduct} id={`f-${p.id}`} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                       <input type="hidden" name="id" value={p.id} />

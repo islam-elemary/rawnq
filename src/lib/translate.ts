@@ -6,7 +6,7 @@ import type { Color } from './types.ts';
  * تستخدم Claude API (ANTHROPIC_API_KEY). بدون المفتاح: تنظيف الاسم من اسم المورد فقط.
  */
 
-const SUPPLIER_WORDS = /\b(shein|she\s*in|sheglam|romwe|emery\s*rose|dazy|cuccoo|motf|forever\s*21|lune)\b|شي\s*إ?ا?ن/gi;
+const SUPPLIER_WORDS = /\b(temu|shein|she\s*in|sheglam|romwe|emery\s*rose|dazy|cuccoo|motf|forever\s*21|lune)\b|شي\s*إ?ا?ن|تيمو/gi;
 
 export function stripSupplier(text: string): string {
   return text.replace(SUPPLIER_WORDS, '').replace(/\s{2,}/g, ' ').replace(/^[\s,،\-|]+|[\s,،\-|]+$/g, '').trim();
