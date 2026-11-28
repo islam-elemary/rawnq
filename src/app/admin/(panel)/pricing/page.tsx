@@ -3,11 +3,14 @@ import { getCategories, getSettings, updateMargin, updateSettings } from '@/lib/
 import { requireAdmin } from '@/lib/admin';
 import { priceProduct, formatEGP } from '@/lib/pricing';
 import type { Settings } from '@/lib/types';
+import { redirect } from 'next/navigation';
+import { refreshExchangeRate } from '@/lib/fx';
 
 export const dynamic = 'force-dynamic';
 
-const FIELDS: { key: keyof Settings; label: string; pct?: boolean; hint: string }[] = [
-  { key: 'exchange_rate', label: 'سعر الصرف (جنيه لكل وحدة من عملة المورد)', hint: 'حدّثه بالسعر الرسمي الحالي' },
+type NumKey = 'exchange_rate' | 'fx_buffer' | 'intl_shipping_per_item' | 'customs_pct' | 'packaging_per_item' | 'local_delivery_per_item' | 'returns_reserve_pct' | 'min_sale_price' | 'price_alert_pct';
+const FIELDS: { key: NumKey; label: string; pct?: boolean; hint: string }[] = [
+  { key: 'exchange_rate', label: 'سعر الصرف (جنيه لكل دولار)', hint: 'يتحدث تلقائيًا يوميًا من البنك الأهلي إن كان التحديث التلقائي مفعّلًا' },
   { key: 'fx_buffer', label: 'هامش أمان سعر الصرف', pct: true, hint: 'لحماية الربح من تقلب الجنيه' },
   { key: 'intl_shipping_per_item', label: 'الشحن الدولي لكل قطعة (جنيه)', hint: 'من فواتير SHEIN الفعلية' },
   { key: 'customs_pct', label: 'الجمارك والضرائب', pct: true, hint: 'نسبة من تكلفة المنتج' },
@@ -30,6 +33,29 @@ async function saveSettings(fd: FormData) {
   revalidatePath('/', 'layout');
 }
 
+async function fxNow() {
+  'use server';
+  await requireAdmin();
+  let m: string;
+  try {
+    const r: any = await refreshExchangeRate({ manual: true });
+    m = `تم تحديث سعر الصرف من ${r.old} إلى ${r.rate} ج.م — المصدر: ${r.source}`;
+  } catch (e: any) {
+    m = `خطأ: ${e?.message ?? 'تعذر التحديث'}`;
+  }
+  revalidatePath('/', 'layout');
+  redirect(`/admin/pricing?m=${encodeURIComponent(m)}`);
+}
+
+async function fxToggle(fd: FormData) {
+  'use server';
+  await requireAdmin();
+  try { await updateSettings({ fx_auto: fd.get('on') === '1' }); } catch {
+    redirect(`/admin/pricing?m=${encodeURIComponent('خطأ: شغّل ملف supabase/migration-008-fx.sql في Supabase أولاً')}`);
+  }
+  revalidatePath('/admin/pricing');
+}
+
 async function saveMargins(fd: FormData) {
   'use server';
   await requireAdmin();
@@ -41,13 +67,34 @@ async function saveMargins(fd: FormData) {
   revalidatePath('/', 'layout');
 }
 
-export default async function PricingPage() {
+export default async function PricingPage({ searchParams }: { searchParams: Promise<{ m?: string }> }) {
+  const { m } = await searchParams;
   const [s, cats] = await Promise.all([getSettings(), getCategories()]);
+  const auto = s.fx_auto !== false;
   const sample = priceProduct(10, cats.find((c) => c.slug === 'default')?.margin ?? 0.2, s);
 
   return (
     <>
       <h1 className="kufi">التسعير والهوامش</h1>
+      {m && <div className={m.startsWith('خطأ') ? 'error' : 'demo-banner'} role="status">{m}</div>}
+      <section className="panel" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <h2 style={{ margin: 0 }}>سعر الصرف — البنك الأهلي المصري</h2>
+          <span className={`status ${auto ? 'st-at_hub' : 'st-delivered'}`}>{auto ? 'تحديث تلقائي يوميًا 10:17 ص' : 'التحديث التلقائي متوقف'}</span>
+        </div>
+        <div className="kpis">
+          <div className="kpi dark"><span>السعر المستخدم في التسعير</span><span className="v">{s.exchange_rate} ج.م</span><span style={{ fontSize: 12 }}>+ هامش أمان {Math.round(s.fx_buffer * 100)}% = {(s.exchange_rate * (1 + s.fx_buffer)).toFixed(2)} ج.م</span></div>
+          <div className="kpi"><span className="muted">آخر سعر من المصدر</span><span className="v" style={{ fontSize: 22 }}>{s.fx_sell ? `بيع ${s.fx_sell}` : '—'}</span><span className="muted" style={{ fontSize: 12 }}>{s.fx_buy ? `شراء ${s.fx_buy}` : ''}</span></div>
+          <div className="kpi"><span className="muted">آخر تحديث</span><span className="v" style={{ fontSize: 18 }}>{s.fx_updated_at ? new Date(s.fx_updated_at).toLocaleString('ar-EG', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Cairo' }) : 'لم يتم بعد'}</span><span className="muted" style={{ fontSize: 12 }}>{s.fx_source ?? ''}</span></div>
+        </div>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          <form action={fxNow}><button className="btn">تحديث الآن من البنك الأهلي</button></form>
+          <form action={fxToggle}><input type="hidden" name="on" value={auto ? '0' : '1'} /><button className="btn btn-outline">{auto ? 'إيقاف التحديث التلقائي' : 'تفعيل التحديث التلقائي'}</button></form>
+        </div>
+        <p className="muted" style={{ margin: 0, fontSize: 12 }}>
+          نستخدم سعر <b>البيع</b> للدولار لأنه ما تدفعه فعليًا عند الشراء. كل أسعار المتجر تتغير فورًا مع السعر الجديد. حماية: التحديث التلقائي يرفض أي قفزة أكبر من 15% ويتركها لمراجعتك.
+        </p>
+      </section>
       <div style={{ display: 'grid', gap: 20, gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', alignItems: 'start' }}>
         <form action={saveSettings} className="panel" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <h2>مكونات التكلفة</h2>

@@ -8,6 +8,12 @@ export type Settings = {
   returns_reserve_pct: number;
   min_sale_price: number;
   price_alert_pct: number;
+  /** تحديث سعر الصرف تلقائيًا يوميًا من البنك الأهلي */
+  fx_auto?: boolean;
+  fx_buy?: number | null;
+  fx_sell?: number | null;
+  fx_source?: string | null;
+  fx_updated_at?: string | null;
 };
 
 export type Category = {

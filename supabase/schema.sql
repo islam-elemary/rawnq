@@ -202,3 +202,9 @@ alter table customers enable row level security;
 alter table returns enable row level security;
 grant all privileges on customers, returns to service_role;
 grant usage, select on all sequences in schema public to service_role;
+
+alter table settings add column if not exists fx_auto boolean not null default true;
+alter table settings add column if not exists fx_buy numeric;
+alter table settings add column if not exists fx_sell numeric;
+alter table settings add column if not exists fx_source text;
+alter table settings add column if not exists fx_updated_at timestamptz;
