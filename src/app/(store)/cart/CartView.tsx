@@ -3,15 +3,22 @@ import Link from 'next/link';
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { useCart } from '@/components/cart';
-import { ProductImage } from '@/components/ui';
+import { Icon, ProductImage } from '@/components/ui';
 import { formatEGP } from '@/lib/pricing';
+import {
+  COD_DEPOSIT, COD_MAX, COD_MIN, FREE_SHIPPING_MIN, GOVERNORATES, MENOUFIA, OTHER_CITY, UNCLAIMED_DAYS,
+  codEligibility, freeShipping, type PaymentMethod,
+} from '@/lib/policy';
 import { placeOrder } from './actions';
 
-export default function CartView({ areas }: { areas: string[] }) {
+export default function CartView({ areas, instapay }: { areas: string[]; instapay?: string }) {
   const cart = useCart();
   const router = useRouter();
   const [err, setErr] = useState('');
   const [pending, start] = useTransition();
+  const [gov, setGov] = useState('');
+  const [city, setCity] = useState('');
+  const [pay, setPay] = useState<PaymentMethod>('instapay');
 
   if (cart.lines.length === 0) {
     return (
@@ -22,18 +29,30 @@ export default function CartView({ areas }: { areas: string[] }) {
     );
   }
 
+  const subtotal = cart.total;
+  const area = gov === MENOUFIA ? city : gov;
+  const free = freeShipping(subtotal);
+  const cod = codEligibility(subtotal, area, areas);
+  const method: PaymentMethod = pay === 'cod' && !cod.ok ? 'instapay' : pay;
+  const deposit = method === 'cod' ? Math.ceil(subtotal * COD_DEPOSIT) : subtotal;
+  const remainingForFree = Math.max(0, FREE_SHIPPING_MIN + 1 - subtotal);
+
   function submit(fd: FormData) {
     setErr('');
+    if (!gov) return setErr('اختر المحافظة');
+    if (gov === MENOUFIA && !city) return setErr('اختر المركز أو المدينة');
     start(async () => {
       const r = await placeOrder({
         customer_name: String(fd.get('name') ?? ''),
         phone: String(fd.get('phone') ?? ''),
-        area: String(fd.get('area') ?? ''),
+        governorate: gov,
+        area,
+        payment_method: method,
         address: String(fd.get('address') ?? ''),
         notes: String(fd.get('notes') ?? ''),
         items: cart.lines.map((l) => ({ product_id: l.product_id, color: l.color, size: l.size, qty: l.qty })),
       });
-      if (r.ok) { cart.clear(); router.push(`/order/${r.id}`); }
+      if (r.ok) { cart.clear(); router.push(`/order/${r.id}?pay=${method}&dep=${deposit}`); }
       else setErr(r.error);
     });
   }
@@ -57,10 +76,47 @@ export default function CartView({ areas }: { areas: string[] }) {
             </div>
           </div>
         ))}
-        <div style={{ display: 'flex', justifyContent: 'space-between', padding: '16px 0', fontSize: 18, fontWeight: 700 }}>
-          <span>الإجمالي</span><span style={{ color: '#0b3a5b' }}>{formatEGP(cart.total)}</span>
+
+        <div style={{ display: 'flex', justifyContent: 'space-between', padding: '16px 0 8px', fontSize: 18, fontWeight: 700 }}>
+          <span>إجمالي المنتجات</span><span style={{ color: '#0b3a5b' }}>{formatEGP(subtotal)}</span>
         </div>
-        <div className="muted" style={{ fontSize: 13 }}>السعر شامل التوصيل — بدون أي رسوم إضافية.</div>
+
+        {/* عرض الشحن المجاني */}
+        <div className="info-box" style={{ background: free ? '#e6f0f8' : '#fff' }}>
+          <div style={{ fontWeight: 700, color: '#1e6fa8' }}>
+            <Icon name="truck" size={18} color="#1e6fa8" />
+            {free ? 'مبروك! طلبك مؤهل للشحن المجاني' : `عرض: شحن مجاني للطلبات فوق ${FREE_SHIPPING_MIN.toLocaleString('en-US')} ج.م`}
+          </div>
+          {!free && (
+            <>
+              <div className="muted">أضف منتجات بقيمة {formatEGP(remainingForFree)} لتحصل على الشحن مجاناً.</div>
+              <div style={{ height: 6, background: '#e4ddcb', borderRadius: 3, overflow: 'hidden' }}>
+                <div style={{ width: `${Math.min(100, (subtotal / FREE_SHIPPING_MIN) * 100)}%`, height: '100%', background: '#1e6fa8' }} />
+              </div>
+            </>
+          )}
+          <div>
+            <b>مكان الشحن:</b>{' '}
+            {area ? `${gov}${gov === MENOUFIA ? ` — ${city}` : ''}` : 'اختر المحافظة في بيانات التوصيل'}
+            {!free && area && <span className="muted"> — سنبلغك بتكلفة التوصيل قبل تأكيد الطلب</span>}
+          </div>
+        </div>
+
+        {/* شروط الدفع عند الاستلام */}
+        <div className="info-box" style={{ marginTop: 12, fontSize: 13, lineHeight: 1.8 }}>
+          <div style={{ fontWeight: 700 }}><Icon name="cash" size={18} color="#1e6fa8" />الدفع عند الاستلام</div>
+          <p style={{ margin: 0 }}>
+            خدمة الدفع عند الاستلام متاحة فقط عندما يكون السعر الإجمالي للبضاعة المختارة بعد الخصم أكثر من {COD_MIN} جنيه وأقل من {COD_MAX.toLocaleString('en-US')} جنيه، لعملائنا في {areas.join(' و')} فقط.
+          </p>
+          <div style={{ display: 'block' }}>
+            <b>ملاحظة:</b>
+            <ol style={{ margin: '4px 0 0', paddingInlineStart: 20 }}>
+              <li>الدفع عند الاستلام لا توجد له تكلفة إضافية.</li>
+              <li>يُدفع {COD_DEPOSIT * 100}% من قيمة الطلب مقدماً عند التأكيد، والباقي عند الاستلام.</li>
+              <li>إذا لم يتم استلام الطلب خلال {UNCLAIMED_DAYS} يوماً بعد وصوله سيرجع إلينا تلقائياً بسبب فشل التوصيل عدة مرات.</li>
+            </ol>
+          </div>
+        </div>
       </section>
 
       <form action={submit} className="card" style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 14, alignSelf: 'start' }}>
@@ -68,19 +124,61 @@ export default function CartView({ areas }: { areas: string[] }) {
         <div className="field"><label htmlFor="name">الاسم</label><input id="name" name="name" className="input" required autoComplete="name" /></div>
         <div className="field"><label htmlFor="phone">رقم الموبايل</label><input id="phone" name="phone" className="input" required inputMode="tel" dir="ltr" placeholder="01xxxxxxxxx" autoComplete="tel" /></div>
         <div className="field">
-          <label htmlFor="area">المنطقة</label>
-          <select id="area" name="area" className="input" required defaultValue="">
-            <option value="" disabled>اختر المنطقة</option>
-            {areas.map((a) => <option key={a} value={a}>{a}</option>)}
+          <label htmlFor="gov">المحافظة</label>
+          <select id="gov" className="input" required value={gov} onChange={(e) => { setGov(e.target.value); setCity(''); }}>
+            <option value="" disabled>اختر المحافظة</option>
+            {GOVERNORATES.map((g) => <option key={g} value={g}>{g}</option>)}
           </select>
         </div>
+        {gov === MENOUFIA && (
+          <div className="field">
+            <label htmlFor="city">المركز / المدينة</label>
+            <select id="city" className="input" required value={city} onChange={(e) => setCity(e.target.value)}>
+              <option value="" disabled>اختر</option>
+              {areas.map((a) => <option key={a} value={a}>{a}</option>)}
+              <option value={OTHER_CITY}>{OTHER_CITY}</option>
+            </select>
+          </div>
+        )}
         <div className="field"><label htmlFor="address">العنوان بالتفصيل</label><textarea id="address" name="address" className="input" rows={2} required /></div>
         <div className="field"><label htmlFor="notes">ملاحظات (اختياري)</label><input id="notes" name="notes" className="input" /></div>
+
+        <fieldset style={{ border: 0, padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <legend style={{ fontWeight: 600, fontSize: 14, marginBottom: 6 }}>طريقة الدفع</legend>
+          <label className="card" style={{ padding: 12, display: 'flex', gap: 10, alignItems: 'flex-start', opacity: cod.ok ? 1 : 0.55 }}>
+            <input type="radio" name="pay" checked={method === 'cod'} disabled={!cod.ok} onChange={() => setPay('cod')} />
+            <span>
+              <b>الدفع عند الاستلام</b>
+              <div className="muted" style={{ fontSize: 13 }}>
+                {cod.ok ? `مقدّم ${COD_DEPOSIT * 100}% (${formatEGP(Math.ceil(subtotal * COD_DEPOSIT))}) عند التأكيد، والباقي عند الاستلام` : area ? cod.reason : 'اختر المحافظة أولاً'}
+              </div>
+            </span>
+          </label>
+          <label className="card" style={{ padding: 12, display: 'flex', gap: 10, alignItems: 'flex-start' }}>
+            <input type="radio" name="pay" checked={method === 'instapay'} onChange={() => setPay('instapay')} />
+            <span>
+              <b>إنستاباي (InstaPay)</b>
+              <div className="muted" style={{ fontSize: 13 }}>
+                تحويل قيمة الطلب{instapay ? ` إلى ${instapay}` : ''}، ويتم التأكيد بعد التحقق من استلام المبلغ
+              </div>
+            </span>
+          </label>
+        </fieldset>
+
         <div className="info-box" style={{ background: '#e6f0f8', border: 0 }}>
-          <div>الدفع نقدًا عند الاستلام. سنتواصل معك على واتساب لتأكيد الطلب قبل تجهيزه.</div>
+          <div>
+            المطلوب الآن: <b>{formatEGP(deposit)}</b>
+            {method === 'cod' && <> — والباقي {formatEGP(subtotal - deposit)} عند الاستلام</>}
+          </div>
+          <div className="muted" style={{ fontSize: 13 }}>
+            {free ? 'الشحن مجاني لهذا الطلب.' : 'تكلفة التوصيل حسب العنوان، وسنبلغك بها على واتساب قبل التأكيد.'}
+          </div>
+        </div>
+        <div className="muted" style={{ fontSize: 12 }}>
+          بإتمام الطلب أنت توافق على <Link href="/policy" style={{ color: '#1e6fa8' }}>سياسة الدفع والتوصيل والاسترجاع والإلغاء</Link>.
         </div>
         {err && <div className="error" role="alert">{err}</div>}
-        <button className="btn" disabled={pending} style={{ minHeight: 52 }}>{pending ? 'جاري إرسال الطلب...' : `تأكيد الطلب — ${formatEGP(cart.total)}`}</button>
+        <button className="btn" disabled={pending} style={{ minHeight: 52 }}>{pending ? 'جاري إرسال الطلب...' : `تأكيد الطلب — ${formatEGP(subtotal)}`}</button>
       </form>
     </div>
   );

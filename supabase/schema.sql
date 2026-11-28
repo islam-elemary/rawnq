@@ -70,6 +70,10 @@ create table if not exists orders (
   status text not null default 'pending_confirmation',
   total numeric not null,
   total_cost numeric not null,
+  governorate text,
+  payment_method text default 'cod',   -- cod | instapay
+  deposit numeric default 0,           -- المقدّم المطلوب (30% للدفع عند الاستلام، أو الإجمالي لإنستاباي)
+  free_shipping boolean default false,
   created_at timestamptz not null default now()
 );
 

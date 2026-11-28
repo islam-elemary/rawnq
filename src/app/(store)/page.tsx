@@ -26,7 +26,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ c
           <div style={{ position: 'absolute', left: -30, bottom: -40, opacity: 0.18 }}><Star size={170} /></div>
           <div>
             <h1 className="kufi">أزياء تليق بك</h1>
-            <p>اطلب الآن وادفع عند الاستلام — بدون أي رسوم إضافية</p>
+            <p>تشكيلات مختارة بعناية — ملابس نسائية ورجالية وأطفال وإكسسوارات</p>
           </div>
           <Link href="/?c=women" className="btn btn-gold" style={{ alignSelf: 'flex-start' }}>تسوّق الآن</Link>
         </section>

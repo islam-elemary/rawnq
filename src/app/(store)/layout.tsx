@@ -1,10 +1,8 @@
 import Link from 'next/link';
 import { CartProvider, CartBadge } from '@/components/cart';
 import { Icon, Logo } from '@/components/ui';
-import { getAreas } from '@/lib/data';
 
 export default async function StoreLayout({ children }: { children: React.ReactNode }) {
-  const areas = await getAreas();
   const wa = process.env.NEXT_PUBLIC_WHATSAPP;
   return (
     <CartProvider>
@@ -23,9 +21,11 @@ export default async function StoreLayout({ children }: { children: React.ReactN
           </form>
         </div>
       </header>
-      <div className="notice">توصيل إلى {areas.join(' و')} — الدفع عند الاستلام</div>
       <main className="container">{children}</main>
-      <footer className="footer">© رونق RAWNQ — أزياء تليق بك</footer>
+      <footer className="footer">
+        <div><Link href="/policy" style={{ color: '#1e6fa8' }}>سياسة الدفع والتوصيل والاسترجاع والإلغاء</Link></div>
+        <div>© رونق RAWNQ — أزياء تليق بك</div>
+      </footer>
       <nav className="bottom-nav" aria-label="التنقل">
         <Link href="/"><Icon name="home" />الرئيسية</Link>
         <Link href="/#categories"><Icon name="grid" />الأقسام</Link>

@@ -46,7 +46,10 @@ export default function AddToCart({ product }: Props) {
       )}
       {product.sizes.length > 0 && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <div style={{ fontWeight: 600, fontSize: 14 }}>المقاس</div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14 }}>
+            <span style={{ fontWeight: 600 }}>المقاس</span>
+            <a href="#size-guide" style={{ color: '#8a6b22' }} onClick={() => { const d = document.getElementById('size-guide') as HTMLDetailsElement | null; if (d) d.open = true; }}>مرجع المقاسات</a>
+          </div>
           <div className="sizes">
             {product.sizes.map((s) => (
               <button key={s} type="button" aria-pressed={size === s} className={`size ${size === s ? 'on' : ''}`} onClick={() => setSize(s)}>{s}</button>

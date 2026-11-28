@@ -5,6 +5,7 @@ import type {
   Category, NewOrderInput, Order, OrderStatus, PricedProduct, Product, Settings,
 } from './types.ts';
 import type { SupplierProduct } from './suppliers/types.ts';
+import { COD_DEPOSIT, GOVERNORATES, PAYMENT_LABELS, codEligibility, freeShipping } from './policy.ts';
 
 /* ------------------------------------------------------------------ */
 /* الاتصال: Supabase إن وُجدت الإعدادات، وإلا وضع العرض التجريبي     */
@@ -205,8 +206,9 @@ export async function createOrder(input: NewOrderInput): Promise<number> {
   const phone = input.phone.replace(/\s/g, '');
   if (name.length < 2) throw new Error('اكتب الاسم');
   if (!/^(\+?20)?0?1[0125]\d{8}$/.test(phone)) throw new Error('رقم الموبايل غير صحيح');
-  const areas = await getAreas();
-  if (!areas.includes(input.area)) throw new Error('المنطقة خارج نطاق التوصيل');
+  if (!GOVERNORATES.includes(input.governorate)) throw new Error('اختر المحافظة');
+  if (!input.area?.trim()) throw new Error('اختر المدينة أو المركز');
+  if (input.payment_method !== 'cod' && input.payment_method !== 'instapay') throw new Error('اختر طريقة الدفع');
   if (input.address.trim().length < 5) throw new Error('اكتب العنوان بالتفصيل');
   if (!input.items.length) throw new Error('السلة فارغة');
 
@@ -223,15 +225,32 @@ export async function createOrder(input: NewOrderInput): Promise<number> {
   });
   const total = items.reduce((a, i) => a + i.unit_price * i.qty, 0);
   const total_cost = items.reduce((a, i) => a + i.unit_cost * i.qty, 0);
-  const base = { customer_name: name, phone, area: input.area, address: input.address.trim(), notes: input.notes?.trim() || null, total, total_cost };
+  if (input.payment_method === 'cod') {
+    const el = codEligibility(total, input.area, await getAreas());
+    if (!el.ok) throw new Error(`الدفع عند الاستلام غير متاح لهذا الطلب: ${el.reason}`);
+  }
+  const extra = {
+    governorate: input.governorate,
+    payment_method: input.payment_method,
+    deposit: input.payment_method === 'cod' ? Math.ceil(total * COD_DEPOSIT) : total,
+    free_shipping: freeShipping(total),
+  };
+  const area = input.governorate === input.area ? input.area : `${input.governorate} — ${input.area}`;
+  const base = { customer_name: name, phone, area, address: input.address.trim(), notes: input.notes?.trim() || null, total, total_cost };
 
   if (isDemo) {
     const m = mem();
     const id = m.nextOrderId++;
-    m.orders.unshift({ id, ...base, status: 'pending_confirmation', created_at: new Date().toISOString(), items });
+    m.orders.unshift({ id, ...base, ...extra, status: 'pending_confirmation', created_at: new Date().toISOString(), items });
     return id;
   }
-  const o = check(await sb().from('orders').insert(base).select('id').single()) as any;
+  // الأعمدة الجديدة تحتاج migration-003؛ إن لم تُشغَّل بعد نحفظ البيانات في الملاحظات بدلها
+  let r = await sb().from('orders').insert({ ...base, ...extra }).select('id').single();
+  if (r.error && /column/i.test(r.error.message)) {
+    const note = `[${PAYMENT_LABELS[extra.payment_method]} — مقدّم ${extra.deposit} ج.م${extra.free_shipping ? ' — شحن مجاني' : ''}]`;
+    r = await sb().from('orders').insert({ ...base, notes: [note, base.notes].filter(Boolean).join(' ') }).select('id').single();
+  }
+  const o = check(r) as any;
   check(await sb().from('order_items').insert(items.map((i) => ({ ...i, order_id: o.id }))));
   check(await sb().from('order_events').insert({ order_id: o.id, status: 'pending_confirmation' }));
   return o.id;

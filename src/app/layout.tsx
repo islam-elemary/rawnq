@@ -3,7 +3,7 @@ import './globals.css';
 
 export const metadata: Metadata = {
   title: 'رونق | RAWNQ — أزياء تليق بك',
-  description: 'متجر رونق للأزياء — توصيل لأشمون ومنوف وشبين الكوم، والدفع عند الاستلام.',
+  description: 'متجر رونق للأزياء — ملابس نسائية ورجالية وأطفال وإكسسوارات، توصيل لكل محافظات مصر.',
 };
 
 export const viewport: Viewport = { themeColor: '#0b3a5b', width: 'device-width', initialScale: 1 };

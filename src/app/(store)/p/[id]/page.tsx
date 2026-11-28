@@ -1,15 +1,16 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { getAreas, getStoreProduct } from '@/lib/data';
+import { getStoreProduct } from '@/lib/data';
 import { formatEGP } from '@/lib/pricing';
-import { Icon, ProductImage } from '@/components/ui';
+import { ProductImage } from '@/components/ui';
 import AddToCart from './AddToCart';
+import ProductInfo from '@/components/ProductInfo';
 
 export const dynamic = 'force-dynamic';
 
 export default async function ProductPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const [p, areas] = await Promise.all([getStoreProduct(id), getAreas()]);
+  const p = await getStoreProduct(id);
   if (!p) notFound();
   const imgs = p.images.length ? p.images : [undefined];
 
@@ -29,10 +30,7 @@ export default async function ProductPage({ params }: { params: Promise<{ id: st
         <AddToCart
           product={{ id: p.id, title: p.title_ar, price: p.price, image: p.images[0], colors: p.colors, sizes: p.sizes }}
         />
-        <div className="info-box">
-          <div><Icon name="truck" size={18} color="#1e6fa8" />التوصيل إلى {areas.join(' و')}</div>
-          <div><Icon name="cash" size={18} color="#1e6fa8" />ادفع نقدًا عند الاستلام — بدون رسوم إضافية</div>
-        </div>
+        <ProductInfo p={p} />
       </div>
     </div>
   );

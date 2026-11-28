@@ -95,12 +95,19 @@ export type Order = {
   total_cost: number;
   created_at: string;
   items: OrderItem[];
+  governorate?: string | null;
+  payment_method?: 'cod' | 'instapay' | null;
+  deposit?: number | null;
+  free_shipping?: boolean | null;
 };
 
 export type NewOrderInput = {
   customer_name: string;
   phone: string;
+  governorate: string;
+  /** المركز/المدينة (للمنوفية) أو اسم المحافظة */
   area: string;
+  payment_method: 'cod' | 'instapay';
   address: string;
   notes?: string;
   items: { product_id: string; color?: string; size?: string; qty: number }[];

@@ -4,6 +4,7 @@ import { listAllProducts, listOrders, setOrderStatus } from '@/lib/data';
 import { requireAdmin } from '@/lib/admin';
 import { formatEGP } from '@/lib/pricing';
 import { STATUS_FLOW, STATUS_LABELS, type OrderStatus } from '@/lib/types';
+import { PAYMENT_LABELS } from '@/lib/policy';
 
 export const dynamic = 'force-dynamic';
 
@@ -54,7 +55,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
               <tbody>
                 {orders.map((o) => {
                   const nx = nextStatus(o.status);
-                  const confirmMsg = `مرحبًا ${o.customer_name}، معك رونق. نؤكد طلبك رقم ${o.id} بإجمالي ${formatEGP(o.total)} والدفع عند الاستلام. هل نؤكد الطلب؟`;
+                  const confirmMsg = `مرحبًا ${o.customer_name}، معك رونق. نؤكد طلبك رقم ${o.id} بإجمالي ${formatEGP(o.total)}${o.payment_method ? ` (${PAYMENT_LABELS[o.payment_method]}، المقدّم المطلوب ${formatEGP(o.deposit ?? 0)})` : ''}${o.free_shipping ? ' والشحن مجاني' : ''}. هل نؤكد الطلب؟`;
                   return (
                     <tr key={o.id}>
                       <td dir="ltr">#{o.id}<div className="muted" style={{ fontSize: 12 }}>{new Date(o.created_at).toLocaleDateString('ar-EG')}</div></td>
@@ -62,6 +63,13 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                         <b>{o.customer_name}</b>
                         <div><a href={waLink(o.phone, confirmMsg)} target="_blank" rel="noreferrer" style={{ color: '#1e6fa8' }} dir="ltr">{o.phone}</a></div>
                         <div className="muted" style={{ fontSize: 13 }}>{o.area} — {o.address}</div>
+                        {o.payment_method && (
+                          <div style={{ fontSize: 12, marginTop: 4 }}>
+                            <span className="status st-confirmed">{PAYMENT_LABELS[o.payment_method]}</span>{' '}
+                            مقدّم مطلوب: <b>{formatEGP(o.deposit ?? 0)}</b>
+                            {o.free_shipping ? <> — <b style={{ color: '#1e6fa8' }}>شحن مجاني</b></> : ' — يتحمل العميل التوصيل'}
+                          </div>
+                        )}
                         {o.notes && <div className="muted" style={{ fontSize: 12 }}>ملاحظة: {o.notes}</div>}
                       </td>
                       <td style={{ minWidth: 220 }}>
