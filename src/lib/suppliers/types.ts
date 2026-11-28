@@ -30,6 +30,10 @@ export type ImportQuery = {
   accept?: (p: SupplierProduct) => boolean;
   /** فلتر بعد سحب التفاصيل (مثل المقاسات المطلوبة) */
   acceptDetailed?: (p: SupplierProduct) => boolean;
+  /** أقصى عدد ألوان (منتجات مستقلة) لكل موديل */
+  maxColors?: number;
+  /** عدد ألوان الموديل الموجودة مسبقًا في المتجر */
+  existingColors?: (spu: string) => number;
 };
 
 export type ImportResult = { items: SupplierProduct[]; scanned: number; matched: number };

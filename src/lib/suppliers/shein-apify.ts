@@ -36,17 +36,6 @@ function abs(u: string) {
   return u.startsWith('//') ? 'https:' + u : u;
 }
 
-/** عدة ألوان ← عينات بالصور (اللون 1، 2 ...)، ولون واحد ← اسمه */
-function colorsOf(r: any): SupplierProduct['colors'] {
-  const swatches: string[] = (Array.isArray(r.colorVariants) ? r.colorVariants : [])
-    .map((v: any) => (typeof v === 'string' ? v : v?.image ?? v?.url))
-    .filter(Boolean)
-    .map(abs);
-  const unique = [...new Set(swatches)];
-  if (unique.length >= 2) return unique.map((image, i) => ({ name: `اللون ${i + 1}`, hex: '#c9c2b2', image, approx: i > 0 }));
-  return r.color ? [{ name: String(r.color), hex: '#c9c2b2', ...(unique[0] ? { image: unique[0] } : {}) }] : [];
-}
-
 function normalize(r: any): SupplierProduct | null {
   const id = String(r.id ?? r.goodsId ?? r.goods_id ?? '');
   const title = r.title ?? r.name ?? '';
@@ -72,7 +61,8 @@ function normalize(r: any): SupplierProduct | null {
     cost,
     currency: usd ? 'USD' : r.currency ?? 'USD',
     images,
-    colors: colorsOf(r),
+    // كل منتج = لون واحد بسعره الخاص (الألوان الأخرى تُستورد كمنتجات مستقلة)
+    colors: r.color ? [{ name: String(r.color), hex: '#c9c2b2' }] : [],
     sizes: availableSizes,
     in_stock: inStock,
     meta: {
@@ -87,7 +77,7 @@ function normalize(r: any): SupplierProduct | null {
 export const sheinApify: SupplierAdapter = {
   id: 'shein',
   name: 'SHEIN',
-  async importFrom({ url, keyword, max, sort, accept, acceptDetailed }): Promise<ImportResult> {
+  async importFrom({ url, keyword, max, sort, accept, acceptDetailed, maxColors = 3, existingColors }): Promise<ImportResult> {
     if (!url) throw new Error('الصق رابط قسم من SHEIN');
     // رقم قسم مباشر (مثل 12472)
     const directId = /^\d+$/.test(url.trim()) ? url.trim() : null;
@@ -123,61 +113,44 @@ export const sheinApify: SupplierAdapter = {
     }
     // 2) فلترة سريعة قبل التفاصيل — ندفع تكلفة التفاصيل للمنتجات المطابقة فقط
     // نفس الموديل بألوان مختلفة = منتج واحد (الألوان الأخرى تظهر كعينات داخل الصفحة)
-    // نفس الموديل بألوان مختلفة = منتج واحد، وكل لون يحتفظ بسعره وصوره ومقاساته ورابطه
-    const MAX_COLORS = 6;
-    const groups = new Map<string, SupplierProduct[]>();
-    for (const p of candidates) {
+    // كل لون = منتج مستقل بسعره. من كل موديل نأخذ حتى maxColors ألوان، الأكثر طلبًا أولًا
+    // (الأكثر تقييمات، ثم الأعلى تقييمًا، ثم ترتيب المورد الذي يعكس الأكثر مبيعًا)
+    const groups = new Map<string, { p: SupplierProduct; rank: number }[]>();
+    candidates.forEach((p, rank) => {
       const key = p.spu || p.supplier_product_id;
       if (!groups.has(key)) groups.set(key, []);
-      groups.get(key)!.push(p);
-    }
+      groups.get(key)!.push({ p, rank });
+    });
+    const demand = (a: { p: SupplierProduct; rank: number }, b: { p: SupplierProduct; rank: number }) =>
+      (b.p.meta?.reviews ?? 0) - (a.p.meta?.reviews ?? 0) ||
+      (b.p.meta?.rating ?? 0) - (a.p.meta?.rating ?? 0) ||
+      a.rank - b.rank;
     const limit = filtering ? max * 2 : max;
     let matched = 0;
-    const picked: SupplierProduct[][] = [];
-    for (const variants of groups.values()) {
-      const ok = variants.filter((v) => !accept || accept(v));
-      if (!ok.length) continue;
-      matched++;
-      if (picked.length < limit) picked.push(ok.slice(0, MAX_COLORS));
+    const picked: SupplierProduct[] = [];
+    for (const [key, variants] of groups) {
+      const room = maxColors - (existingColors?.(key) ?? 0);
+      if (room <= 0) continue;
+      const ok = variants.filter((v) => !accept || accept(v.p)).sort(demand).slice(0, room).map((v) => v.p);
+      matched += ok.length;
+      for (const v of ok) if (picked.length < limit) picked.push(v);
     }
     if (!picked.length) return { items: [], scanned: candidates.length, matched: 0 };
 
-    // 3) التفاصيل لكل لون: المقاسات المتوفرة والصور الكاملة
-    const urls = picked.flat().map((p) => p.supplier_url).filter(Boolean);
+    // 3) التفاصيل لكل لون: سعره الفعلي، المقاسات المتوفرة، والصور
+    const urls = picked.map((p) => p.supplier_url).filter(Boolean);
     const details = urls.length ? await runActor({ productUrls: urls, maxItems: urls.length }) : [];
     const byId = new Map(details.map((d) => [String(d.id ?? ''), normalize(d)]));
-    const merge = (p: SupplierProduct): SupplierProduct => {
-      const d = byId.get(p.supplier_product_id);
-      if (!d) return p;
-      const meta = { ...p.meta, ...Object.fromEntries(Object.entries(d.meta ?? {}).filter(([, v]) => v != null)) };
-      return { ...d, spu: d.spu ?? p.spu, meta };
-    };
-
-    const full: SupplierProduct[] = [];
-    for (const group of picked) {
-      const vars = group.map(merge).filter((v) => v.in_stock && (!acceptDetailed || acceptDetailed(v)));
-      if (!vars.length) continue;
-      const base = vars[0];
-      if (vars.length === 1) { full.push(base); continue; }
-      full.push({
-        ...base,
-        colors: vars.map((v, i) => ({
-          name: v.meta?.color || `اللون ${i + 1}`,
-          hex: '#c9c2b2',
-          image: v.images[0],
-          goods_id: v.supplier_product_id,
-          url: v.supplier_url,
-          cost: v.cost,
-          sizes: v.sizes,
-          images: v.images,
-          in_stock: v.in_stock,
-        })),
-        sizes: [...new Set(vars.flatMap((v) => v.sizes))],
-        in_stock: true,
-      });
-      if (full.length >= max) break;
-    }
-    return { items: full.slice(0, max), scanned: candidates.length, matched };
+    const full = picked
+      .map((p) => {
+        const d = byId.get(p.supplier_product_id);
+        if (!d) return p;
+        const meta = { ...p.meta, ...Object.fromEntries(Object.entries(d.meta ?? {}).filter(([, v]) => v != null)) };
+        return { ...d, spu: d.spu ?? p.spu, meta, colors: d.colors.length ? d.colors : p.colors };
+      })
+      .filter((p) => p.in_stock && (!acceptDetailed || acceptDetailed(p)))
+      .slice(0, max);
+    return { items: full, scanned: candidates.length, matched };
   },
   async check(supplierUrl) {
     const items = await runActor({ productUrls: [supplierUrl], maxItems: 1 });

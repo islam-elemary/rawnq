@@ -39,11 +39,12 @@ async function importProducts(fd: FormData) {
     const [settings, cats, existing] = await Promise.all([getSettings(), getCategories(), onlyNew ? listAllProducts() : Promise.resolve([])]);
     const margin = (cats.find((c) => c.slug === category) ?? cats.find((c) => c.slug === 'default'))?.margin ?? 0.2;
     const have = new Set(existing.map((p) => p.supplier_product_id));
-    const haveSpu = new Set(existing.map((p) => p.spu).filter(Boolean));
+    const spuCount = new Map<string, number>();
+    for (const p of existing) if (p.spu) spuCount.set(p.spu, (spuCount.get(p.spu) ?? 0) + 1);
     const salePrice = (p: SupplierProduct) => priceProduct(p.cost, margin, settings).price;
 
     const accept = (p: SupplierProduct) => {
-      if (onlyNew && (have.has(p.supplier_product_id) || (p.spu && haveSpu.has(p.spu)))) return false;
+      if (onlyNew && have.has(p.supplier_product_id)) return false;
       const price = salePrice(p);
       if (price < settings.min_sale_price) return false;
       if (minPrice != null && price < minPrice) return false;
@@ -58,15 +59,17 @@ async function importProducts(fd: FormData) {
     const acceptDetailed = (p: SupplierProduct) =>
       p.in_stock && (!sizes.length || p.sizes.some((sz) => sizes.includes(sz.toUpperCase())));
 
-    const r = await supplier.importFrom({ url, keyword, max, sort, accept, acceptDetailed });
+    const r = await supplier.importFrom({ url, keyword, max, sort, accept, acceptDetailed, maxColors: 3, existingColors: (spu) => (onlyNew ? spuCount.get(spu) ?? 0 : 0) });
     if (!r.items.length) {
       throw new Error(`فحصت ${r.scanned} منتج ولم يطابق الفلاتر أي منتج. وسّع نطاق السعر أو خفف الشروط`);
     }
     const items = r.items;
     const tr = await translateItems(items.map((i) => ({ title: i.title_src, colors: i.colors.map((c) => c.name) })));
     items.forEach((it, i) => {
-      it.title_ar = tr[i].title;
       it.colors = it.colors.map((c, j) => ({ ...c, name: tr[i].colors[j] ?? c.name }));
+      // كل لون منتج مستقل: نضيف اسم اللون للعنوان ليتميز في المتجر
+      const color = it.colors[0]?.name;
+      it.title_ar = color && !tr[i].title.includes(color) ? `${tr[i].title} — ${color}` : tr[i].title;
     });
     const n = await upsertSupplierProducts(items, category);
     msg = `فحصت ${r.scanned} منتج، طابق الفلاتر ${r.matched}، وتم استيراد ${n}${translationEnabled() ? ' مع الترجمة للعربية' : ' (بدون ترجمة: أضف ANTHROPIC_API_KEY)'}`;
@@ -181,7 +184,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
             <div className="field"><label htmlFor="exclude">كلمات مستبعدة (إنجليزي)</label><input id="exclude" name="exclude" className="input" dir="ltr" placeholder="sheer, bikini, lingerie" /></div>
           </div>
           <label style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 12, fontSize: 14 }}>
-            <input type="checkbox" name="onlyNew" defaultChecked /> منتجات جديدة فقط (تخطّي المنتجات المستوردة سابقًا لتوفير التكلفة)
+            <input type="checkbox" name="onlyNew" defaultChecked /> منتجات جديدة فقط (تخطّي المستورد سابقًا) — كل لون يُستورد كمنتج مستقل بسعره، بحد أقصى 3 ألوان لكل موديل (الأكثر طلبًا)
           </label>
           <div className="muted" style={{ fontSize: 12, marginTop: 8 }}>
             السعر هنا هو سعر البيع النهائي في متجرك بعد كل التكاليف والهامش. الفلاتر تُطبَّق قبل سحب التفاصيل، فلا تدفع إلا للمنتجات المطابقة.
