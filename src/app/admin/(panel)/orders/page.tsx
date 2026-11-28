@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { revalidatePath } from 'next/cache';
-import { listOrders, setOrderStatus } from '@/lib/data';
+import { listAllProducts, listOrders, setOrderStatus } from '@/lib/data';
 import { requireAdmin } from '@/lib/admin';
 import { formatEGP } from '@/lib/pricing';
 import { STATUS_FLOW, STATUS_LABELS, type OrderStatus } from '@/lib/types';
@@ -32,7 +32,9 @@ const TABS: (OrderStatus | 'all')[] = ['all', 'pending_confirmation', 'confirmed
 export default async function OrdersPage({ searchParams }: { searchParams: Promise<{ s?: string }> }) {
   const { s } = await searchParams;
   const status = s && s in STATUS_LABELS ? (s as OrderStatus) : undefined;
-  const orders = await listOrders(status);
+  const [orders, products] = await Promise.all([listOrders(status), listAllProducts()]);
+  const swatch = (pid: string, color: string | null) =>
+    products.find((p) => p.id === pid)?.colors.find((c) => c.name === color)?.image;
 
   return (
     <>
@@ -65,6 +67,11 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                       <td style={{ minWidth: 220 }}>
                         {o.items.map((it, i) => (
                           <div key={i} style={{ fontSize: 13, marginBottom: 4 }}>
+                            {swatch(it.product_id, it.color) && (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img src={swatch(it.product_id, it.color)} alt={it.color ?? ''} title="اختر نفس هذا اللون عند الشراء من المورد"
+                                style={{ width: 22, height: 22, borderRadius: 11, verticalAlign: 'middle', marginInlineEnd: 6, border: '1px solid #ddd' }} />
+                            )}
                             {it.qty}× {it.title} {[it.color, it.size].filter(Boolean).length > 0 && <span className="muted">({[it.color, it.size].filter(Boolean).join(' · ')})</span>}
                             {it.supplier_url && <> — <a href={it.supplier_url} target="_blank" rel="noreferrer" style={{ color: '#1e6fa8' }}>رابط المورد</a></>}
                           </div>

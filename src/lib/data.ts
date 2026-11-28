@@ -162,7 +162,7 @@ export async function upsertSupplierProducts(items: SupplierProduct[], category:
     const m = mem();
     for (const it of items) {
       const ex = m.products.find((p) => p.supplier === it.supplier && p.supplier_product_id === it.supplier_product_id);
-      if (ex) Object.assign(ex, { cost: it.cost, in_stock: it.in_stock, images: it.images, sizes: it.sizes });
+      if (ex) Object.assign(ex, { cost: it.cost, in_stock: it.in_stock, images: it.images, sizes: it.sizes, ...(it.colors.some((c) => c.image) ? { colors: it.colors } : {}) });
       else { const { title_ar, ...rest } = it; m.products.unshift({ id: crypto.randomUUID(), title_ar: title_ar ?? it.title_src, category, active: true, ...rest }); }
     }
     return items.length;
@@ -179,7 +179,7 @@ export async function upsertSupplierProducts(items: SupplierProduct[], category:
   for (const u of updates) {
     check(
       await sb().from('products')
-        .update({ cost: u.cost, in_stock: u.in_stock, images: u.images, sizes: u.sizes, updated_at: u.updated_at })
+        .update({ cost: u.cost, in_stock: u.in_stock, images: u.images, sizes: u.sizes, ...(u.colors.some((c) => c.image) ? { colors: u.colors } : {}), updated_at: u.updated_at })
         .eq('supplier', u.supplier).eq('supplier_product_id', u.supplier_product_id),
     );
   }

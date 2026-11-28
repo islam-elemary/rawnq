@@ -12,7 +12,8 @@ export type Settings = {
 
 export type Category = { slug: string; name_ar: string; margin: number; sort: number };
 
-export type Color = { name: string; hex: string };
+/** image: صورة عينة اللون (من المورد) عند وجود عدة ألوان للمنتج */
+export type Color = { name: string; hex: string; image?: string };
 
 export type Product = {
   id: string;

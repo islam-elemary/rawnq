@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useCart } from '@/components/cart';
 import { Icon } from '@/components/ui';
 import type { Color } from '@/lib/types';
+import { colorHex } from '@/lib/colors';
 
 type Props = { product: { id: string; title: string; price: number; image?: string; colors: Color[]; sizes: string[] } };
 
@@ -32,7 +33,12 @@ export default function AddToCart({ product }: Props) {
             {product.colors.map((c) => (
               <button key={c.name} type="button" aria-label={c.name} aria-pressed={color === c.name}
                 className={`swatch ${color === c.name ? 'on' : ''}`} onClick={() => setColor(c.name)}>
-                <span style={{ background: c.hex }} />
+                {c.image ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={c.image} alt="" style={{ width: '100%', height: '100%', borderRadius: 18, objectFit: 'cover', display: 'block' }} />
+                ) : (
+                  <span style={{ background: colorHex(c.name, c.hex) }} />
+                )}
               </button>
             ))}
           </div>

@@ -36,6 +36,17 @@ function abs(u: string) {
   return u.startsWith('//') ? 'https:' + u : u;
 }
 
+/** عدة ألوان ← عينات بالصور (اللون 1، 2 ...)، ولون واحد ← اسمه */
+function colorsOf(r: any): SupplierProduct['colors'] {
+  const swatches: string[] = (Array.isArray(r.colorVariants) ? r.colorVariants : [])
+    .map((v: any) => (typeof v === 'string' ? v : v?.image ?? v?.url))
+    .filter(Boolean)
+    .map(abs);
+  const unique = [...new Set(swatches)];
+  if (unique.length >= 2) return unique.map((image, i) => ({ name: `اللون ${i + 1}`, hex: '#c9c2b2', image }));
+  return r.color ? [{ name: String(r.color), hex: '#c9c2b2', ...(unique[0] ? { image: unique[0] } : {}) }] : [];
+}
+
 function normalize(r: any): SupplierProduct | null {
   const id = String(r.id ?? r.goodsId ?? r.goods_id ?? '');
   const title = r.title ?? r.name ?? '';
@@ -60,7 +71,7 @@ function normalize(r: any): SupplierProduct | null {
     cost,
     currency: usd ? 'USD' : r.currency ?? 'USD',
     images,
-    colors: r.color ? [{ name: String(r.color), hex: '#c9c2b2' }] : [],
+    colors: colorsOf(r),
     sizes: availableSizes,
     in_stock: inStock,
   };
