@@ -18,6 +18,8 @@ type Ctx = {
   total: number;
   add: (l: Omit<CartLine, 'key' | 'qty'>, qty?: number) => void;
   setQty: (key: string, qty: number) => void;
+  /** إرجاع منتجات محذوفة (تراجع) */
+  restore: (items: CartLine[]) => void;
   clear: () => void;
 };
 
@@ -52,6 +54,14 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       save(qty <= 0 ? lines.filter((x) => x.key !== key) : lines.map((x) => (x.key === key ? { ...x, qty: Math.min(10, qty) } : x)));
     },
     clear() { save([]); },
+    restore(items) {
+      const merged = [...lines];
+      for (const it of items) {
+        const ex = merged.find((x) => x.key === it.key);
+        if (ex) ex.qty = Math.min(10, ex.qty + it.qty); else merged.push(it);
+      }
+      save(merged);
+    },
   };
   return <CartCtx.Provider value={value}>{children}</CartCtx.Provider>;
 }

@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import { useEffect, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
-import { useCart } from '@/components/cart';
+import { useCart, type CartLine } from '@/components/cart';
 import { Icon, ProductImage } from '@/components/ui';
 import { formatEGP } from '@/lib/pricing';
 import {
@@ -15,6 +15,7 @@ export default function CartView({ areas, zones, instapay, me }: { areas: string
   const cart = useCart();
   const router = useRouter();
   const [err, setErr] = useState('');
+  const [removed, setRemoved] = useState<CartLine[]>([]);
   const [pending, start] = useTransition();
   const [gov, setGov] = useState('');
   const [city, setCity] = useState('');
@@ -39,6 +40,12 @@ export default function CartView({ areas, zones, instapay, me }: { areas: string
     return (
       <div style={{ padding: '48px 0', textAlign: 'center', display: 'flex', flexDirection: 'column', gap: 16, alignItems: 'center' }}>
         <h1 className="kufi" style={{ margin: 0, color: '#0b3a5b' }}>السلة فارغة</h1>
+        {removed.length > 0 && (
+          <div className="undo-bar" role="status">
+            <span>تم حذف {removed.length === 1 ? `«${removed[0].title}»` : `${removed.length} منتجات`} من السلة</span>
+            <button type="button" onClick={() => { cart.restore(removed); setRemoved([]); }}>تراجع</button>
+          </div>
+        )}
         <Link href="/" className="btn">ابدأ التسوق</Link>
       </div>
     );
@@ -90,13 +97,30 @@ export default function CartView({ areas, zones, instapay, me }: { areas: string
               <div className="muted" style={{ fontSize: 13 }}>{[l.color, l.size].filter(Boolean).join(' · ')}</div>
               <div className="price">{formatEGP(l.price)}</div>
             </div>
-            <div className="qty">
-              <button type="button" aria-label="زيادة" onClick={() => cart.setQty(l.key, l.qty + 1)}>+</button>
-              <span>{l.qty}</span>
-              <button type="button" aria-label="تقليل" onClick={() => cart.setQty(l.key, l.qty - 1)}>−</button>
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
+              <div className="qty">
+                <button type="button" aria-label="زيادة" onClick={() => cart.setQty(l.key, l.qty + 1)}>+</button>
+                <span>{l.qty}</span>
+                <button type="button" aria-label="تقليل" onClick={() => cart.setQty(l.key, l.qty - 1)}>−</button>
+              </div>
+              <button type="button" className="remove-line" aria-label={`حذف ${l.title} من السلة`}
+                onClick={() => { setRemoved([l]); cart.setQty(l.key, 0); }}>
+                🗑 حذف
+              </button>
             </div>
           </div>
         ))}
+        {removed.length > 0 && (
+          <div className="undo-bar" role="status">
+            <span>تم حذف {removed.length === 1 ? `«${removed[0].title}»` : `${removed.length} منتجات`} من السلة</span>
+            <button type="button" onClick={() => { cart.restore(removed); setRemoved([]); }}>تراجع</button>
+          </div>
+        )}
+        {cart.lines.length > 1 && (
+          <button type="button" className="remove-line" style={{ marginTop: 10 }} onClick={() => { setRemoved(cart.lines); cart.clear(); }}>
+            إفراغ السلة بالكامل
+          </button>
+        )}
 
         <div style={{ display: 'flex', justifyContent: 'space-between', padding: '16px 0 8px', fontSize: 18, fontWeight: 700 }}>
           <span>إجمالي المنتجات</span><span style={{ color: '#0b3a5b' }}>{formatEGP(goods)}</span>
