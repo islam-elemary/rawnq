@@ -1,3 +1,4 @@
+import { isSizeValue, sanitizeVariants } from '@/lib/variants';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { applySync, deleteProducts, getCategories, getProduct, getSettings, listAllProducts, updateProduct, upsertSupplierProducts } from '@/lib/data';
@@ -65,7 +66,9 @@ async function importProducts(fd: FormData) {
     if (!r.items.length) {
       throw new Error(r.notes?.length ? `لم يُستورد شيء: ${r.notes.slice(0, 5).join(' — ')}` : `فحصت ${r.scanned} منتج ولم يطابق الفلاتر أي منتج. وسّع نطاق السعر أو خفف الشروط`);
     }
-    const items = r.items;
+    // فحص المتغيرات قبل الحفظ: ألوان مكتوبة كمقاسات، روابط في المقاسات...
+    let fixedCount = 0;
+    const items = r.items.map((it) => { const s = sanitizeVariants(it); if (s.fixed) fixedCount++; return s.product; });
     const tr = await translateItems(items.map((i) => ({ title: i.title_src, colors: i.colors.map((c) => c.name) })));
     items.forEach((it, i) => {
       it.colors = it.colors.map((c, j) => ({ ...c, name: tr[i].colors[j] ?? c.name }));
@@ -77,6 +80,7 @@ async function importProducts(fd: FormData) {
     if (supplier.id === 'temu') for (const it of items) if (!it.sizes.length && category !== 'accessories' && category !== 'bags') it.active = false;
     const n = await upsertSupplierProducts(items, category);
     msg = `فحصت ${r.scanned} منتج، طابق الفلاتر ${r.matched}، وتم استيراد ${n}${!translationEnabled() ? ' (بدون ترجمة: أضف ANTHROPIC_API_KEY)' : T.lastTranslateError ? ` — تعذرت الترجمة: ${T.lastTranslateError}` : ' مع الترجمة للعربية'}`;
+    if (fixedCount) msg += ` — تم تصحيح ${fixedCount} منتج تلقائيًا (ألوان كانت مكتوبة في خانة المقاس)`;
     if (r.notes?.length) msg += ` — لم يُستورد: ${r.notes.slice(0, 5).join(' — ')}`;
     const hidden = items.filter((i) => i.active === false).length;
     if (hidden) msg += ` — تنبيه: ${hidden} منتج من TEMU لم تُقرأ مقاساته فاستُورد «مخفيًا». افتح «فحص منتج TEMU» بأحد روابطه وأرسل صورة البيانات الخام، أو أضف المقاسات وفعّله يدويًا`;
@@ -166,6 +170,20 @@ async function saveProduct(fd: FormData) {
   revalidatePath('/', 'layout');
 }
 
+async function fixVariants() {
+  'use server';
+  await requireAdmin();
+  let n = 0;
+  for (const p of await listAllProducts()) {
+    const r = sanitizeVariants(p);
+    if (!r.fixed) continue;
+    await updateProduct(p.id, { colors: r.product.colors, sizes: r.product.sizes, ...(r.product.title_ar !== p.title_ar ? { title_ar: r.product.title_ar } : {}) });
+    n++;
+  }
+  revalidatePath('/', 'layout');
+  redirect(`/admin/products?m=${encodeURIComponent(n ? `تم إصلاح ${n} منتج (ألوان في خانة المقاس أو قيم غير صالحة)` : 'لا توجد أخطاء في المقاسات والألوان ✓')}`);
+}
+
 async function syncOne(fd: FormData) {
   'use server';
   await requireAdmin();
@@ -177,7 +195,7 @@ async function syncOne(fd: FormData) {
     const sup = getSupplier(p.supplier);
     const r = (await sup.checkMany?.([p.supplier_url]))?.get(p.supplier_product_id ?? '');
     if (!r) throw new Error('لم يرجع المورد بيانات هذا المنتج — جرّب لاحقًا أو افتح رابطه');
-    await applySync(id, { cost: r.cost, currency: r.currency, list_cost: r.list_cost ?? null, in_stock: r.in_stock, ...(r.sizes.length || !r.in_stock ? { sizes: r.sizes } : {}), ...(r.images.length ? { images: r.images } : {}) });
+    await applySync(id, { cost: r.cost, currency: r.currency, list_cost: r.list_cost ?? null, in_stock: r.in_stock, ...(r.sizes.filter(isSizeValue).length || !r.in_stock ? { sizes: r.sizes.filter(isSizeValue) } : {}), ...(r.images.length ? { images: r.images } : {}) });
     const changed = Math.abs(r.cost - p.cost) > 0.009;
     msg = `تم تحديث "${p.title_ar}": ${changed ? `السعر تغيّر من ${p.cost} إلى ${r.cost} ${p.currency}` : 'السعر لم يتغير'} — ${r.in_stock ? 'متوفر' : 'غير متوفر'}`;
   } catch (e: any) {
@@ -266,6 +284,9 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
             <ConfirmDelete label="حذف المحدد" />
             <form action={translateExisting}>
               <button className="btn btn-outline btn-sm">ترجمة الأسماء غير المعرّبة ({untranslated})</button>
+            </form>
+            <form action={fixVariants}>
+              <button className="btn btn-outline btn-sm" title="ينقل الألوان المكتوبة في خانة المقاس ويحذف القيم غير الصالحة">فحص وإصلاح المقاسات والألوان</button>
             </form>
           </div>
         </div>
