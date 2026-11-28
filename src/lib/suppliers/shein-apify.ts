@@ -70,22 +70,40 @@ export const sheinApify: SupplierAdapter = {
   id: 'shein',
   name: 'SHEIN',
   async importFrom({ url, keyword, max }) {
-    if (!url) throw new Error('الصق رابط قسم من SHEIN (البحث بالكلمات غير مدعوم في أداة السحب الحالية)');
+    if (!url) throw new Error('الصق رابط قسم من SHEIN');
+    // روابط الأقسام العادية تنتهي بـ -c-رقم.html؛ صفحات "RecommendSelection" (‎-sc-‎) لا تقبلها الأداة،
+    // فنستخرج رقم القسم (child_cat_id أو -c-) ونرسله كـ categoryIds مع رمز الدولة.
+    const u = new URL(url);
+    const plainCat = u.pathname.match(/-c-(\d+)\.html/);
+    const catId = plainCat?.[1] ?? u.searchParams.get('child_cat_id') ?? u.searchParams.get('cat_id');
+    const country = process.env.SHEIN_COUNTRY || (u.hostname.startsWith('ar.') ? 'EG' : undefined);
+    const source = plainCat
+      ? { categoryUrls: [url.split('?')[0]] }
+      : catId
+        ? { categoryIds: [catId], ...(country ? { country } : {}) }
+        : null;
+    if (!source) throw new Error('لم أجد رقم القسم في الرابط. افتح قسمًا فرعيًا (مثل الفساتين) وانسخ رابطه');
+
     // 1) تصفّح القسم — الكلمة (إن وُجدت) تُستخدم كفلتر على العنوان
     const listing = await runActor({
-      categoryUrls: [url],
+      ...source,
       maxProductsPerTerm: max,
       maxItems: max,
       ...(keyword ? { searchTerms: [keyword] } : {}),
     });
+    if (!listing.length) throw new Error(`أداة السحب لم ترجع منتجات لهذا القسم (رقم ${catId ?? '-'}${country ? '، الدولة ' + country : ''})`);
     const urls = listing.map((r) => r.url).filter(Boolean).slice(0, max);
-    if (!urls.length) return [];
+
     // 2) التفاصيل: المقاسات المتوفرة والصور الكاملة
-    const details = await runActor({ productUrls: urls, maxItems: urls.length });
+    const details = urls.length ? await runActor({ productUrls: urls, maxItems: urls.length }) : [];
     const byId = new Map(details.map((d) => [String(d.id ?? ''), d]));
-    return listing
+    const out = listing
       .map((r) => normalize(byId.get(String(r.id ?? '')) ?? r))
       .filter((p): p is SupplierProduct => p !== null);
+    if (!out.length) {
+      throw new Error(`رجعت ${listing.length} نتيجة لكن بصيغة غير متوقعة. الحقول: ${Object.keys(listing[0] ?? {}).slice(0, 15).join(', ')}`);
+    }
+    return out;
   },
   async check(supplierUrl) {
     const items = await runActor({ productUrls: [supplierUrl], maxItems: 1 });
