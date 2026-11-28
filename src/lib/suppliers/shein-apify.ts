@@ -1,19 +1,26 @@
 import type { SupplierAdapter, SupplierProduct } from './types.ts';
 
 /**
- * مورد SHEIN عبر خدمة Apify.
- * يحتاج APIFY_TOKEN و APIFY_SHEIN_ACTOR (معرّف أداة السحب على Apify).
- * أسماء الحقول تختلف بين أدوات السحب، لذلك نقرأها بمرونة في normalize().
+ * مورد SHEIN عبر أداة Apify: native_emblem/shein-product-scraper
+ * - الاستيراد على خطوتين: تصفّح القسم (قائمة المنتجات) ثم سحب التفاصيل (المقاسات والتوفر).
+ * - المتجر الإقليمي يُحدَّد من الرابط نفسه، أو من SHEIN_COUNTRY عند الحاجة.
+ * - التكلفة تُحفظ بالدولار (priceUsd) ليبقى سعر الصرف في لوحة الإدارة واحدًا: دولار ← جنيه.
  */
 const BASE = 'https://api.apify.com/v2';
 
 async function runActor(input: Record<string, unknown>): Promise<any[]> {
   const token = process.env.APIFY_TOKEN;
-  const actor = process.env.APIFY_SHEIN_ACTOR;
-  if (!token || !actor) throw new Error('إعدادات Apify غير موجودة (APIFY_TOKEN / APIFY_SHEIN_ACTOR)');
+  const actor = process.env.APIFY_SHEIN_ACTOR || 'native_emblem/shein-product-scraper';
+  if (!token) throw new Error('مفتاح Apify غير موجود (APIFY_TOKEN)');
+  const country = process.env.SHEIN_COUNTRY;
   const res = await fetch(
-    `${BASE}/acts/${encodeURIComponent(actor.replace('/', '~'))}/run-sync-get-dataset-items?token=${token}`,
-    { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input), cache: 'no-store' },
+    `${BASE}/acts/${encodeURIComponent(actor.replace('/', '~'))}/run-sync-get-dataset-items?token=${token}&timeout=280`,
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ...(country ? { country } : {}), ...input }),
+      cache: 'no-store',
+    },
   );
   if (!res.ok) throw new Error(`Apify ${res.status}: ${(await res.text()).slice(0, 200)}`);
   return res.json();
@@ -22,33 +29,40 @@ async function runActor(input: Record<string, unknown>): Promise<any[]> {
 function num(v: unknown): number {
   if (typeof v === 'number') return v;
   if (typeof v === 'string') return parseFloat(v.replace(/[^\d.]/g, '')) || 0;
-  if (v && typeof v === 'object' && 'amount' in (v as any)) return num((v as any).amount);
   return 0;
 }
 
+function abs(u: string) {
+  return u.startsWith('//') ? 'https:' + u : u;
+}
+
 function normalize(r: any): SupplierProduct | null {
-  const id = String(r.goodsId ?? r.goods_id ?? r.productId ?? r.id ?? r.sku ?? '');
-  const url = r.productUrl ?? r.url ?? r.link ?? '';
-  const title = r.title ?? r.name ?? r.goods_name ?? '';
-  const cost = num(r.price ?? r.salePrice ?? r.sale_price ?? r.retailPrice);
+  const id = String(r.id ?? r.goodsId ?? r.goods_id ?? '');
+  const title = r.title ?? r.name ?? '';
+  const usd = num(r.priceUsd);
+  const cost = usd || num(r.price);
   if (!id || !title || !cost) return null;
-  const imgs: string[] = [r.imageUrls, r.images, r.gallery, r.imageUrl ? [r.imageUrl] : null]
-    .find((a) => Array.isArray(a) && a.length) ?? [];
-  const colorsRaw = r.colors ?? r.colorOptions ?? [];
-  const sizesRaw = r.sizes ?? r.sizeOptions ?? r.variants?.map((v: any) => v.size) ?? [];
+  const sizes: any[] = Array.isArray(r.sizes) ? r.sizes : [];
+  const availableSizes = sizes
+    .filter((s) => (typeof s === 'string' ? true : s?.inStock !== false))
+    .map((s) => (typeof s === 'string' ? s : s?.size))
+    .filter(Boolean);
+  const images: string[] = (Array.isArray(r.images) ? r.images : [])
+    .map((i: any) => (typeof i === 'string' ? i : i?.url))
+    .filter(Boolean)
+    .map(abs);
+  const inStock = r.inStock !== false && (sizes.length === 0 || availableSizes.length > 0);
   return {
     supplier: 'shein',
     supplier_product_id: id,
-    supplier_url: url,
+    supplier_url: r.url ?? '',
     title_src: title,
     cost,
-    currency: r.currency ?? 'USD',
-    images: imgs.map((i: any) => (typeof i === 'string' ? i : i?.url)).filter(Boolean).map((u: string) => (u.startsWith('//') ? 'https:' + u : u)),
-    colors: (Array.isArray(colorsRaw) ? colorsRaw : [])
-      .map((c: any) => (typeof c === 'string' ? { name: c, hex: '#cccccc' } : { name: c.name ?? c.color ?? '', hex: c.hex ?? '#cccccc' }))
-      .filter((c: any) => c.name),
-    sizes: (Array.isArray(sizesRaw) ? sizesRaw : []).map((s: any) => (typeof s === 'string' ? s : s?.name)).filter(Boolean),
-    in_stock: r.inStock ?? r.in_stock ?? r.stock !== 0,
+    currency: usd ? 'USD' : r.currency ?? 'USD',
+    images,
+    colors: r.color ? [{ name: String(r.color), hex: '#c9c2b2' }] : [],
+    sizes: availableSizes,
+    in_stock: inStock,
   };
 }
 
@@ -56,16 +70,25 @@ export const sheinApify: SupplierAdapter = {
   id: 'shein',
   name: 'SHEIN',
   async importFrom({ url, keyword, max }) {
-    const items = await runActor({
-      ...(url ? { startUrls: [{ url }], urls: [url] } : {}),
-      ...(keyword ? { searchTerms: [keyword], keyword, query: keyword } : {}),
+    if (!url) throw new Error('الصق رابط قسم من SHEIN (البحث بالكلمات غير مدعوم في أداة السحب الحالية)');
+    // 1) تصفّح القسم — الكلمة (إن وُجدت) تُستخدم كفلتر على العنوان
+    const listing = await runActor({
+      categoryUrls: [url],
+      maxProductsPerTerm: max,
       maxItems: max,
-      maxProducts: max,
+      ...(keyword ? { searchTerms: [keyword] } : {}),
     });
-    return items.map(normalize).filter((p): p is SupplierProduct => p !== null);
+    const urls = listing.map((r) => r.url).filter(Boolean).slice(0, max);
+    if (!urls.length) return [];
+    // 2) التفاصيل: المقاسات المتوفرة والصور الكاملة
+    const details = await runActor({ productUrls: urls, maxItems: urls.length });
+    const byId = new Map(details.map((d) => [String(d.id ?? ''), d]));
+    return listing
+      .map((r) => normalize(byId.get(String(r.id ?? '')) ?? r))
+      .filter((p): p is SupplierProduct => p !== null);
   },
   async check(supplierUrl) {
-    const items = await runActor({ startUrls: [{ url: supplierUrl }], urls: [supplierUrl], maxItems: 1 });
+    const items = await runActor({ productUrls: [supplierUrl], maxItems: 1 });
     const p = items.map(normalize).find(Boolean);
     return p ? { cost: p.cost, in_stock: p.in_stock } : null;
   },
