@@ -51,7 +51,7 @@ function usdPrice(r: any): number {
 }
 
 const COLOR_RE = /colou?r|اللون|لون|farbe|couleur|style|pattern/i;
-const SIZE_RE = /size|المقاس|مقاس|größe|taille|shoe|eu|us\s*size/i;
+const SIZE_RE = /size|المقاس|مقاس|größe|taille|shoe/i;
 const isScalar = (v: unknown) => typeof v === 'string' || typeof v === 'number';
 
 /**
@@ -67,7 +67,7 @@ function specOf(sku: any, re: RegExp, depth = 0): string | undefined {
         const parent = [s.parentName, s.parent_name, s.specKey, s.spec_key, s.attrName, s.propName].find(isScalar);
         const key = parent ?? [s.name, s.key, s.label, s.type, s.title].find(isScalar);
         const val = [s.specValue, s.spec_value, s.value, s.valueName, s.value_name, s.attrValue, s.propValue, s.text, parent != null ? s.name : undefined].find(isScalar);
-        if (key != null && val != null && re.test(String(key))) return String(val);
+        if (key != null && val != null && re.test(String(key)) && !looksBad(String(val))) return String(val);
       }
       const v = specOf(s, re, depth + 1);
       if (v) return v;
@@ -75,7 +75,7 @@ function specOf(sku: any, re: RegExp, depth = 0): string | undefined {
     return undefined;
   }
   for (const [k, v] of Object.entries(sku)) {
-    if (re.test(k) && isScalar(v) && String(v).trim() && !/id$/i.test(k)) return String(v);
+    if (re.test(k) && isScalar(v) && String(v).trim() && !/id$|url$|img|image|thumb/i.test(k) && !looksBad(String(v))) return String(v);
   }
   for (const [k, v] of Object.entries(sku)) {
     if (v && typeof v === 'object' && !/image|img|thumb|price|gallery/i.test(k)) {
@@ -93,7 +93,7 @@ function optionLists(r: any): { colors: { name: string; img?: string }[]; sizes:
     const opts = list.filter((o) => o && Array.isArray(o.values ?? o.options ?? o.items));
     if (!opts.length) continue;
     const vals = (o: any) => (o.values ?? o.options ?? o.items) as any[];
-    const label = (v: any) => String(isScalar(v) ? v : v?.name ?? v?.value ?? v?.specValue ?? v?.text ?? '');
+    const label = (v: any) => { const x = String(isScalar(v) ? v : v?.name ?? v?.value ?? v?.specValue ?? v?.text ?? ''); return looksBad(x) ? '' : x; };
     const c = opts.find((o) => COLOR_RE.test(String(o.name ?? o.key ?? o.specKey ?? o.title ?? '')));
     const z = opts.find((o) => SIZE_RE.test(String(o.name ?? o.key ?? o.specKey ?? o.title ?? '')));
     if (!c && !z) continue;
@@ -122,8 +122,33 @@ function specsFallback(r: any): { color?: string; sizes: string[] } | null {
 }
 
 /** "Black / 42" أو "Black, 42" ← لون ومقاس عند غياب الحقول المنفصلة */
+const SIZE_TOKEN = String.raw`(?:XXS|XS|S|M|L|XL|XXL|XXXL|[2-6]XL|\d{1,2}(?:\.\d)?|\d{1,2}-\d{1,2}\s*(?:M|Y|T)|One[- ]?Size)`;
+const SIZE_ONLY = new RegExp(`^${SIZE_TOKEN}(?:\\s*\\(?\\s*\\d{1,2}(?:-\\d{1,2})?\\s*\\)?)?$`, 'i');
+const COMBINED = new RegExp(`^(.*?\\D)[\\s,/|-]+(${SIZE_TOKEN}(?:\\s*\\(?\\s*\\d{1,2}(?:-\\d{1,2})?\\s*\\)?)?)$`, 'i');
+const looksBad = (v?: string) => !v || /^https?:|\/\/|\.(jpe?g|png|webp)/i.test(v) || v.length > 40;
+/** "S 4" / "s(4)" ← "S(4)" */
+function tidySize(v: string) {
+  const m = v.trim().match(/^([a-z0-9.\-]+(?:\s*(?:M|Y|T))?)\s*\(?\s*(\d{1,2}(?:-\d{1,2})?)?\s*\)?$/i);
+  if (!m) return v.trim();
+  const base = /^[a-z]+$/i.test(m[1]) ? m[1].toUpperCase() : m[1];
+  return m[2] && base !== m[2] ? `${base}(${m[2]})` : base;
+}
+/**
+ * تنظيف اللون والمقاس كما يأتيان من TEMU:
+ * يحذف بادئة مثل "Option:" ويفصل "Blue S(4)" إلى لون "Blue" ومقاس "S(4)"، ويتجاهل الروابط والقيم الطويلة.
+ */
+export function cleanVariant(color?: string, size?: string): { color: string; size?: string } {
+  let c = looksBad(color) ? '' : String(color).replace(/^[^:：]{1,20}[:：]\s*/, '').trim();
+  let z = looksBad(size) ? undefined : String(size).replace(/^[^:：]{1,20}[:：]\s*/, '').trim();
+  if (c && (!z || !SIZE_ONLY.test(z))) {
+    if (SIZE_ONLY.test(c)) { z = c; c = ''; }
+    else { const m = c.match(COMBINED); if (m) { c = m[1].replace(/[\s,/|-]+$/, '').trim(); z = m[2]; } }
+  }
+  return { color: c, size: z ? tidySize(z) : undefined };
+}
+
 function fromText(sku: any): { color?: string; size?: string } {
-  const t = [sku?.specText, sku?.spec, sku?.specs, sku?.title, sku?.name, sku?.skuName, sku?.desc].find((x) => typeof x === 'string');
+  const t = [sku?.specText, sku?.spec, sku?.specs, sku?.skuName, sku?.title, sku?.name, sku?.desc].find((x) => typeof x === 'string' && !looksBad(x));
   if (!t) return {};
   const parts = String(t).split(/\s*[\/,|;·]\s*/).filter(Boolean);
   const size = parts.find((p) => /^(\d{1,2}(\.\d)?|XXS|XS|S|M|L|XL|XXL|XXXL|\dXL|\d+-\d+\s*(M|Y|months?|years?)|one[- ]size)$/i.test(p.replace(/^(EU|US|UK)\s*/i, '')));
@@ -198,8 +223,8 @@ function splitByColor(r: any): SupplierProduct[] {
   const groups = new Map<string, { sizes: Set<string>; prices: number[]; img?: string; stock: boolean; order: number; sales: number }>();
   skus.forEach((s, i) => {
     const tx = fromText(s);
-    const color = specOf(s, COLOR_RE) ?? tx.color ?? '';
-    const size = specOf(s, SIZE_RE) ?? tx.size;
+    const opt = specOf(s, /option|variant|spec|style/i);
+    const { color, size } = cleanVariant(specOf(s, COLOR_RE) ?? tx.color ?? opt, specOf(s, SIZE_RE) ?? tx.size);
     const stock = !(s?.stock === 0 || s?.stock === '0' || s?.quantity === 0 || s?.limitQuantity === 0 || s?.stockQuantity === 0 || s?.isOnSale === false || s?.available === false || s?.soldOut === true || s?.inStock === false);
     let p = num(s?.price?.amount ?? s?.price ?? s?.salePrice ?? s?.normalPrice ?? s?.priceUsd ?? s?.normal_price);
     if (p && b.cost && p > b.cost * 20) p = p / 100; // بعض الأدوات تُرجع السعر بالسنت
