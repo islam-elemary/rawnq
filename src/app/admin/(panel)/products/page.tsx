@@ -43,7 +43,7 @@ async function importProducts(fd: FormData) {
     const have = new Set(existing.map((p) => p.supplier_product_id));
     const spuCount = new Map<string, number>();
     for (const p of existing) if (p.spu) spuCount.set(p.spu, (spuCount.get(p.spu) ?? 0) + 1);
-    const salePrice = (p: SupplierProduct) => priceProduct(p.cost, margin, settings).price;
+    const salePrice = (p: SupplierProduct) => priceProduct(p.cost, margin, settings, p.currency).price;
 
     const accept = (p: SupplierProduct) => {
       if (onlyNew && have.has(p.supplier_product_id)) return false;
@@ -152,11 +152,14 @@ async function saveProduct(fd: FormData) {
     title_ar: String(fd.get('title_ar') ?? '').trim() || undefined,
     category: String(fd.get('category') ?? '') || undefined,
     active: fd.get('active') === 'on',
+    ...(fd.has('cost_override') ? { cost_override: parseFloat(String(fd.get('cost_override'))) > 0 ? parseFloat(String(fd.get('cost_override'))) : null } : {}),
     ...(fd.has('sizes') ? { sizes: String(fd.get('sizes')).split(/[,،]+/).map((x) => x.trim()).filter(Boolean).slice(0, 30) } : {}),
     ...(fd.has('discount') ? { discount_pct: pct / 100, discount_until: until ? new Date(`${until}T23:59:59+02:00`).toISOString() : null } : {}),
   });
   } catch (e: any) {
-    const m = /column/i.test(e?.message ?? '') ? 'خطأ: شغّل ملف supabase/migration-005-offers.sql في Supabase أولاً لتفعيل الخصومات' : `خطأ: ${e?.message}`;
+    const msg0 = e?.message ?? '';
+    const m = /cost_override|list_cost/.test(msg0) ? 'خطأ: شغّل ملف supabase/migration-009-costs.sql في Supabase أولاً لتفعيل «تكلفتي الفعلية»'
+      : /column/i.test(msg0) ? 'خطأ: شغّل ملف supabase/migration-005-offers.sql في Supabase أولاً لتفعيل الخصومات' : `خطأ: ${msg0}`;
     redirect(`/admin/products?m=${encodeURIComponent(m)}`);
   }
   revalidatePath('/', 'layout');
@@ -173,7 +176,7 @@ async function syncOne(fd: FormData) {
     const sup = getSupplier(p.supplier);
     const r = (await sup.checkMany?.([p.supplier_url]))?.get(p.supplier_product_id ?? '');
     if (!r) throw new Error('لم يرجع المورد بيانات هذا المنتج — جرّب لاحقًا أو افتح رابطه');
-    await applySync(id, { cost: r.cost, in_stock: r.in_stock, ...(r.sizes.length || !r.in_stock ? { sizes: r.sizes } : {}), ...(r.images.length ? { images: r.images } : {}) });
+    await applySync(id, { cost: r.cost, currency: r.currency, list_cost: r.list_cost ?? null, in_stock: r.in_stock, ...(r.sizes.length || !r.in_stock ? { sizes: r.sizes } : {}), ...(r.images.length ? { images: r.images } : {}) });
     const changed = Math.abs(r.cost - p.cost) > 0.009;
     msg = `تم تحديث "${p.title_ar}": ${changed ? `السعر تغيّر من ${p.cost} إلى ${r.cost} ${p.currency}` : 'السعر لم يتغير'} — ${r.in_stock ? 'متوفر' : 'غير متوفر'}`;
   } catch (e: any) {
@@ -302,7 +305,14 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
                       </div>
                     </form>
                   </td>
-                  <td dir="ltr" style={{ whiteSpace: 'nowrap' }}>{p.cost} {p.currency}</td>
+                  <td style={{ whiteSpace: 'nowrap', fontSize: 13 }}>
+                    <div dir="ltr" style={{ textAlign: 'right', textDecoration: p.cost_override ? 'line-through' : undefined, opacity: p.cost_override ? 0.5 : 1 }}>{p.cost} {p.currency}</div>
+                    {p.list_cost && p.list_cost > p.cost ? <div className="muted" style={{ fontSize: 11 }}>قبل عرض المورد <s dir="ltr">{p.list_cost} {p.currency}</s></div> : null}
+                    <label style={{ display: 'flex', flexDirection: 'column', gap: 2, marginTop: 4, fontSize: 11 }}>تكلفتي الفعلية (ج.م)
+                      <input form={`f-${p.id}`} name="cost_override" type="number" min="0" step="any" className="input" dir="ltr" style={{ width: 96, minHeight: 30, padding: '2px 6px', fontSize: 12, borderColor: p.cost_override ? '#1e6fa8' : undefined }}
+                        defaultValue={p.cost_override ?? ''} placeholder="تلقائي" title="اكتب ما دفعته فعلًا للقطعة بالجنيه (بعد عروض/كوبونات المورد). اتركه فارغًا لاستخدام سعر المورد" />
+                    </label>
+                  </td>
                   <td style={{ whiteSpace: 'nowrap' }}>{formatEGP(p.unitCost)}</td>
                   <td style={{ whiteSpace: 'nowrap' }}>
                     <b>{formatEGP(p.price)}</b>

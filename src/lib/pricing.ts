@@ -13,9 +13,10 @@ export type PriceBreakdown = {
  * سعر البيع = التكلفة الكلية ÷ (1 − الهامش) — الهامش محسوب على سعر البيع.
  * كل التكاليف مدمجة في السعر، ولا تظهر للعميل أي رسوم إضافية.
  */
-export function priceProduct(cost: number, margin: number, s: Settings): PriceBreakdown {
+export function priceProduct(cost: number, margin: number, s: Settings, currency = 'USD'): PriceBreakdown {
   if (margin < 0 || margin >= 1) throw new Error('الهامش يجب أن يكون بين 0 و 1');
-  const rate = s.exchange_rate * (1 + s.fx_buffer);
+  // تكلفة بالجنيه مباشرة (متجر المورد المصري أو التكلفة اليدوية) لا تحتاج سعر صرف
+  const rate = currency === 'EGP' ? 1 : s.exchange_rate * (1 + s.fx_buffer);
   const costEgp = cost * rate;
   const base =
     costEgp +

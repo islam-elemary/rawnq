@@ -163,6 +163,10 @@ function base(r: any): Base | null {
   const title = String(r.title ?? r.name ?? '').trim();
   const cost = usdPrice(r);
   if (!goodsId || !title || !cost) return null;
+  // سعر TEMU قبل الخصم (marketPrice) — السعر الأساسي price هو سعر العرض الحالي
+  const mp = usdPrice({ price: r.marketPrice ?? r.originalPrice ?? r.listPrice, currency: r.currency });
+  const disc = num(r.discountPercentage);
+  const listCost = mp > cost ? mp : disc > 0 && disc < 95 ? Math.round((cost / (1 - disc / 100)) * 100) / 100 : undefined;
   const images = [r.imageUrl, ...(Array.isArray(r.galleryImages) ? r.galleryImages : []), ...(Array.isArray(r.images) ? r.images : [])]
     .map((i: any) => (typeof i === 'string' ? i : i?.url))
     .filter(Boolean)
@@ -173,6 +177,7 @@ function base(r: any): Base | null {
     spu: goodsId,
     supplier_url: canonical(goodsId),
     title_src: title,
+    ...(listCost ? { list_cost: listCost } : {}),
     cost,
     currency: 'USD',
     images: [...new Set(images)],
@@ -248,6 +253,7 @@ function splitByColor(r: any): SupplierProduct[] {
         ...rest,
         supplier_product_id: color ? `${goodsId}-${slug(color)}` : goodsId,
         cost: g.prices.length ? Math.min(...g.prices) : b.cost,
+        ...(b.list_cost ? { list_cost: Math.round(b.list_cost * ((g.prices.length ? Math.min(...g.prices) : b.cost) / b.cost) * 100) / 100 } : {}),
         images: img ? [img, ...rest.images.filter((x) => x !== img)] : rest.images,
         colors,
         sizes: [...g.sizes],
@@ -332,12 +338,12 @@ export const temuApify: SupplierAdapter = {
     return { items: out, scanned: Math.max(scanned, details.length), matched };
   },
   async checkMany(urls) {
-    const out = new Map<string, Pick<SupplierProduct, 'cost' | 'in_stock' | 'sizes' | 'images'>>();
+    const out = new Map<string, Pick<SupplierProduct, 'cost' | 'in_stock' | 'sizes' | 'images' | 'list_cost' | 'currency'>>();
     const uniq = [...new Set(urls)];
     if (!uniq.length) return out;
     const items = await runActor({ startUrls: uniq.map((url) => ({ url })), maxItems: uniq.length, getProductDetails: true, extractReviews: false });
     for (const r of items) {
-      for (const p of splitByColor(r)) out.set(p.supplier_product_id, { cost: p.cost, in_stock: p.in_stock, sizes: p.sizes, images: p.images });
+      for (const p of splitByColor(r)) out.set(p.supplier_product_id, { cost: p.cost, currency: p.currency, list_cost: p.list_cost, in_stock: p.in_stock, sizes: p.sizes, images: p.images });
       // منتج اختفى منه لون ⇒ يُعتبر غير متوفر (يتولاه منطق المزامنة عند عدم وجود المفتاح)
     }
     return out;

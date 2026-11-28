@@ -57,3 +57,10 @@ test('الحد الأدنى لسعر البيع', () => {
   assert.equal(isSellable(99, zero), false);
   assert.equal(isSellable(100, zero), true);
 });
+
+test('EGP cost skips exchange rate', () => {
+  const s = { exchange_rate: 50, fx_buffer: 0.1, intl_shipping_per_item: 0, customs_pct: 0, packaging_per_item: 0, local_delivery_per_item: 0, returns_reserve_pct: 0, min_sale_price: 0, price_alert_pct: 0 };
+  const r = priceProduct(500, 0.2, s, 'EGP');
+  assert.equal(r.costEgp, 500);
+  assert.equal(r.totalCost, 500);
+});

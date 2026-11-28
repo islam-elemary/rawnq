@@ -39,8 +39,22 @@ function abs(u: string) {
 function normalize(r: any): SupplierProduct | null {
   const id = String(r.id ?? r.goodsId ?? r.goods_id ?? '');
   const title = r.title ?? r.name ?? '';
-  const usd = num(r.priceUsd);
-  const cost = usd || num(r.price);
+  // السعر الحالي = بعد عرض المورد (listPrice = قبل العرض).
+  // متجر SHEIN مصر بالجنيه: نأخذ السعر بالجنيه كما هو (ما تدفعه فعليًا) بدل تحويله للدولار.
+  const local = num(r.price);
+  const list = num(r.listPrice);
+  const cur = String(r.currency ?? '').toUpperCase();
+  const disc = num(r.discountPercent);
+  let cost: number, currency: string, listCost: number | undefined;
+  if (cur === 'EGP' && local) {
+    cost = local; currency = 'EGP';
+    listCost = list > local ? list : disc > 0 ? local / (1 - disc / 100) : undefined;
+  } else {
+    const usd = num(r.priceUsd);
+    cost = usd || local; currency = usd ? 'USD' : cur || 'USD';
+    const ratio = list > local && local ? list / local : disc > 0 ? 1 / (1 - disc / 100) : 0;
+    listCost = ratio ? Math.round(cost * ratio * 100) / 100 : undefined;
+  }
   if (!id || !title || !cost) return null;
   const sizes: any[] = Array.isArray(r.sizes) ? r.sizes : [];
   const availableSizes = sizes
@@ -59,7 +73,8 @@ function normalize(r: any): SupplierProduct | null {
     supplier_url: r.url ?? '',
     title_src: title,
     cost,
-    currency: usd ? 'USD' : r.currency ?? 'USD',
+    currency,
+    ...(listCost ? { list_cost: Math.round(listCost * 100) / 100 } : {}),
     images,
     // كل منتج = لون واحد بسعره الخاص (الألوان الأخرى تُستورد كمنتجات مستقلة)
     colors: r.color ? [{ name: String(r.color), hex: '#c9c2b2' }] : [],
@@ -153,12 +168,12 @@ export const sheinApify: SupplierAdapter = {
     return { items: full, scanned: candidates.length, matched };
   },
   async checkMany(urls) {
-    const out = new Map<string, Pick<SupplierProduct, 'cost' | 'in_stock' | 'sizes' | 'images'>>();
+    const out = new Map<string, Pick<SupplierProduct, 'cost' | 'in_stock' | 'sizes' | 'images' | 'list_cost' | 'currency'>>();
     if (!urls.length) return out;
     const items = await runActor({ productUrls: urls, maxItems: urls.length });
     for (const r of items) {
       const p = normalize(r);
-      if (p) out.set(p.supplier_product_id, { cost: p.cost, in_stock: p.in_stock, sizes: p.sizes, images: p.images });
+      if (p) out.set(p.supplier_product_id, { cost: p.cost, currency: p.currency, list_cost: p.list_cost, in_stock: p.in_stock, sizes: p.sizes, images: p.images });
     }
     return out;
   },

@@ -198,7 +198,7 @@ export async function updateZoneFee(slug: string, fee: number) {
 /* ------------------------------ المنتجات ------------------------------ */
 
 function rowToProduct(r: any): Product {
-  return { ...r, cost: +r.cost, discount_pct: r.discount_pct == null ? 0 : +r.discount_pct, colors: r.colors ?? [], sizes: r.sizes ?? [], images: r.images ?? [] };
+  return { ...r, cost: +r.cost, list_cost: r.list_cost == null ? null : +r.list_cost, cost_override: r.cost_override == null ? null : +r.cost_override, discount_pct: r.discount_pct == null ? 0 : +r.discount_pct, colors: r.colors ?? [], sizes: r.sizes ?? [], images: r.images ?? [] };
 }
 
 async function rawProducts(opts: { onlyActive?: boolean } = {}): Promise<Product[]> {
@@ -229,21 +229,26 @@ export function applyPricing(products: Product[], cats: Category[], s: Settings)
   const def = byslug.get('default');
   return products.map((p) => {
     const c = byslug.get(p.category) ?? def!;
-    const r = priceProduct(p.cost, c.margin, s);
+    // التكلفة: تكلفتك الفعلية اليدوية (ج.م) إن وُجدت، وإلا سعر المورد الحالي (بعد عرضه)
+    const manual = p.cost_override && p.cost_override > 0;
+    const r = manual ? priceProduct(p.cost_override!, c.margin, s, 'EGP') : priceProduct(p.cost, c.margin, s, p.currency);
     // خصم المنتج له الأولوية، ثم خصم القسم
     const pd = activeDiscount(p.discount_pct, p.discount_until);
     const cd = activeDiscount(c.discount_pct, c.discount_until);
     const d = pd || cd;
     const until = pd ? p.discount_until : cd ? c.discount_until : null;
+    // عرض المورد ينعكس تلقائيًا: السعر من التكلفة المخفّضة، والسعر قبل الخصم يظهر مشطوبًا
+    const supplierList = !d && !manual && p.list_cost && p.list_cost > p.cost * 1.03 ? priceProduct(p.list_cost, c.margin, s, p.currency).price : 0;
     const colors = p.colors.map((col) => {
-      if (!col.cost) return col;
-      const cr = priceProduct(col.cost, c.margin, s);
+      if (!col.cost || manual) return col;
+      const cr = priceProduct(col.cost, c.margin, s, p.currency);
       return { ...col, price: discounted(cr.price, d), unitCost: cr.totalCost, ...(d ? { compareAt: cr.price } : {}) };
     });
     const price = discounted(r.price, d);
     return {
       ...p, colors, price, unitCost: r.totalCost, categoryName: c.name_ar,
-      ...(d ? { compareAt: r.price, discountPct: d, discountUntil: until ?? null } : {}),
+      ...(d ? { compareAt: r.price, discountPct: d, discountUntil: until ?? null }
+        : supplierList > price ? { compareAt: supplierList, discountPct: Math.round((1 - price / supplierList) * 100) / 100, discountUntil: null } : {}),
     };
   });
 }
@@ -273,9 +278,13 @@ export async function productsToSync(limit: number): Promise<Product[]> {
   return d.map(rowToProduct);
 }
 
-export async function applySync(id: string, patch: { cost?: number; in_stock?: boolean; sizes?: string[]; images?: string[] }) {
+export async function applySync(id: string, patch: { cost?: number; in_stock?: boolean; sizes?: string[]; images?: string[]; list_cost?: number | null; currency?: string }) {
   if (isDemo) { const p = mem().products.find((x) => x.id === id); if (p) Object.assign(p, patch); return; }
-  check(await sb().from('products').update({ ...patch, updated_at: new Date().toISOString() }).eq('id', id));
+  const r = await sb().from('products').update({ ...patch, updated_at: new Date().toISOString() }).eq('id', id);
+  if (r.error && /list_cost/.test(r.error.message)) { // قبل migration-009
+    const { list_cost: _l, ...rest } = patch;
+    check(await sb().from('products').update({ ...rest, updated_at: new Date().toISOString() }).eq('id', id));
+  } else check(r);
 }
 
 export async function listAllProducts(): Promise<(PricedProduct & { sellable: boolean })[]> {
@@ -288,7 +297,7 @@ export const getStoreProduct = cache(async function getStoreProduct(id: string):
   return all.find((p) => p.id === id) ?? null;
 });
 
-export async function updateProduct(id: string, patch: Partial<Pick<Product, 'title_ar' | 'category' | 'active' | 'colors' | 'sizes' | 'discount_pct' | 'discount_until'>>) {
+export async function updateProduct(id: string, patch: Partial<Pick<Product, 'title_ar' | 'category' | 'active' | 'colors' | 'sizes' | 'discount_pct' | 'discount_until' | 'cost_override'>>) {
   if (isDemo) { const p = mem().products.find((x) => x.id === id); if (p) Object.assign(p, patch); return; }
   check(await sb().from('products').update({ ...patch, updated_at: new Date().toISOString() }).eq('id', id));
 }
@@ -299,12 +308,14 @@ export async function upsertSupplierProducts(items: SupplierProduct[], category:
     const m = mem();
     for (const it of items) {
       const ex = m.products.find((p) => p.supplier === it.supplier && p.supplier_product_id === it.supplier_product_id);
-      if (ex) Object.assign(ex, { cost: it.cost, in_stock: it.in_stock, images: it.images, sizes: it.sizes, ...(it.colors.some((c) => c.image) ? { colors: it.colors } : {}) });
+      if (ex) Object.assign(ex, { cost: it.cost, currency: it.currency, list_cost: it.list_cost ?? null, in_stock: it.in_stock, images: it.images, sizes: it.sizes, ...(it.colors.some((c) => c.image) ? { colors: it.colors } : {}) });
       else { const { title_ar, meta: _m, ...rest } = it; m.products.unshift({ id: crypto.randomUUID(), title_ar: title_ar ?? it.title_src, category, active: true, ...rest }); }
     }
     return items.length;
   }
-  const rows = items.map(({ meta: _m, ...it }) => ({ ...it, title_ar: it.title_ar ?? it.title_src, category, updated_at: new Date().toISOString() }));
+  let noList = false; // قبل migration-009 لا يوجد عمود list_cost
+  const rows = items.map(({ meta: _m, ...it }) => ({ ...it, list_cost: it.list_cost ?? null, title_ar: it.title_ar ?? it.title_src, category, updated_at: new Date().toISOString() }));
+  const strip = (r: any) => { if (!noList) return r; const { list_cost: _l, ...x } = r; return x; };
   // لا نستبدل العنوان العربي أو القسم لمنتج موجود
   const existing = check(
     await sb().from('products').select('supplier_product_id').in('supplier_product_id', rows.map((r) => r.supplier_product_id)),
@@ -312,11 +323,14 @@ export async function upsertSupplierProducts(items: SupplierProduct[], category:
   const have = new Set(existing.map((e) => e.supplier_product_id));
   const fresh = rows.filter((r) => !have.has(r.supplier_product_id));
   const updates = rows.filter((r) => have.has(r.supplier_product_id));
-  if (fresh.length) check(await sb().from('products').insert(fresh));
+  if (fresh.length) {
+    const ins = await sb().from('products').insert(fresh);
+    if (ins.error && /list_cost/.test(ins.error.message)) { noList = true; check(await sb().from('products').insert(fresh.map(strip))); } else check(ins);
+  }
   for (const u of updates) {
     check(
       await sb().from('products')
-        .update({ cost: u.cost, in_stock: u.in_stock, images: u.images, sizes: u.sizes, ...(u.spu ? { spu: u.spu } : {}), ...(u.colors.some((c) => c.image) ? { colors: u.colors } : {}), updated_at: u.updated_at })
+        .update(strip({ cost: u.cost, currency: u.currency, list_cost: u.list_cost, in_stock: u.in_stock, images: u.images, sizes: u.sizes, ...(u.spu ? { spu: u.spu } : {}), ...(u.colors.some((c) => c.image) ? { colors: u.colors } : {}), updated_at: u.updated_at }))
         .eq('supplier', u.supplier).eq('supplier_product_id', u.supplier_product_id),
     );
   }

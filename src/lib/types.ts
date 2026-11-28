@@ -64,6 +64,10 @@ export type Product = {
   category: string;
   cost: number;
   currency: string;
+  /** سعر المورد قبل خصمه (نفس عملة cost) */
+  list_cost?: number | null;
+  /** تكلفتك الفعلية بالجنيه — تتجاوز سعر المورد عند الحساب */
+  cost_override?: number | null;
   images: string[];
   colors: Color[];
   sizes: string[];

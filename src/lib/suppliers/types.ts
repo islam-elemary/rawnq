@@ -12,6 +12,8 @@ export type SupplierProduct = {
   title_ar?: string;
   cost: number;
   currency: string;
+  /** سعر المورد قبل الخصم (إن كان عليه عرض) */
+  list_cost?: number;
   images: string[];
   colors: Color[];
   sizes: string[];
@@ -50,7 +52,7 @@ export interface SupplierAdapter {
   /** سحب منتجات من رابط قسم مع فلاتر */
   importFrom(query: ImportQuery): Promise<ImportResult>;
   /** فحص عدة منتجات دفعة واحدة (أرخص وأسرع) — النتيجة حسب رقم المنتج عند المورد */
-  checkMany?(urls: string[]): Promise<Map<string, Pick<SupplierProduct, 'cost' | 'in_stock' | 'sizes' | 'images'>>>;
+  checkMany?(urls: string[]): Promise<Map<string, Pick<SupplierProduct, 'cost' | 'in_stock' | 'sizes' | 'images' | 'list_cost' | 'currency'>>>;
   /** فحص سعر وتوفر منتج واحد قبل الشراء */
   check(supplierUrl: string): Promise<Pick<SupplierProduct, 'cost' | 'in_stock'> | null>;
 }

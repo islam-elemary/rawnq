@@ -43,7 +43,7 @@ export default async function TemuCheck({ searchParams }: { searchParams: Promis
                       <td>{p.colors[0]?.name ?? <span style={{ color: '#8c2f17' }}>لم يُقرأ</span>}</td>
                       <td dir="ltr">{p.sizes.length ? p.sizes.join(' · ') : <span style={{ color: '#8c2f17' }}>لم تُقرأ</span>}</td>
                       <td dir="ltr">{p.cost}</td>
-                      <td>{formatEGP(priceProduct(p.cost, margin, settings).price)}</td>
+                      <td>{formatEGP(priceProduct(p.cost, margin, settings, p.currency).price)}</td>
                       <td>{p.in_stock ? 'نعم' : 'لا'}</td>
                     </tr>
                   ))}

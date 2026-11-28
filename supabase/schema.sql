@@ -208,3 +208,6 @@ alter table settings add column if not exists fx_buy numeric;
 alter table settings add column if not exists fx_sell numeric;
 alter table settings add column if not exists fx_source text;
 alter table settings add column if not exists fx_updated_at timestamptz;
+
+alter table products add column if not exists list_cost numeric;      -- سعر المورد قبل الخصم (بنفس عملة cost)
+alter table products add column if not exists cost_override numeric;  -- تكلفتك الفعلية بالجنيه (تتجاوز سعر المورد)
