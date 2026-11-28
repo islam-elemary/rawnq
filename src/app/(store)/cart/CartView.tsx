@@ -94,7 +94,7 @@ export default function CartView({ areas, zones, instapay, me }: { areas: string
             <ProductImage src={l.image} alt={l.title} />
             <div>
               <div className="pname">{l.title}</div>
-              <div className="muted" style={{ fontSize: 13 }}>{[l.color, l.size].filter(Boolean).join(' · ')}</div>
+              <div className="muted" style={{ fontSize: 13 }}>{[l.color, l.size].filter((x): x is string => !!x && x.length < 40 && !/https?:|\.jpe?g|\.png|\.webp/i.test(x)).join(' · ')}</div>
               <div className="price">{formatEGP(l.price)}</div>
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
