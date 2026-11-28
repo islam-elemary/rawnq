@@ -141,9 +141,9 @@ function rowToProduct(r: any): Product {
 }
 
 async function rawProducts(opts: { onlyActive?: boolean } = {}): Promise<Product[]> {
-  if (isDemo) return mem().products.filter((p) => !opts.onlyActive || (p.active && p.in_stock));
+  if (isDemo) return mem().products.filter((p) => !opts.onlyActive || p.active);
   let q = sb().from('products').select('*').order('updated_at', { ascending: false }).limit(1000);
-  if (opts.onlyActive) q = q.eq('active', true).eq('in_stock', true);
+  if (opts.onlyActive) q = q.eq('active', true);
   return (check(await q) as any[]).map(rowToProduct);
 }
 
@@ -167,7 +167,23 @@ export async function listStoreProducts(category?: string): Promise<PricedProduc
   const [ps, cats, s] = await Promise.all([rawProducts({ onlyActive: true }), getCategories(), getSettings()]);
   return applyPricing(ps, cats, s)
     .filter((p) => isSellable(p.price, s))
-    .filter((p) => !category || p.category === category);
+    .filter((p) => !category || p.category === category)
+    .sort((a, b) => Number(b.in_stock) - Number(a.in_stock)); // المتوفر أولاً، وغير المتوفر يظهر بعلامة
+}
+
+/** أقدم المنتجات تحديثًا (للتحديث الدوري على دفعات) */
+export async function productsToSync(limit: number): Promise<Product[]> {
+  if (isDemo) return mem().products.filter((p) => p.active).slice(0, limit);
+  const d = check(
+    await sb().from('products').select('*').eq('active', true).not('supplier_url', 'is', null)
+      .order('updated_at', { ascending: true }).limit(limit),
+  ) as any[];
+  return d.map(rowToProduct);
+}
+
+export async function applySync(id: string, patch: { cost?: number; in_stock?: boolean; sizes?: string[]; images?: string[] }) {
+  if (isDemo) { const p = mem().products.find((x) => x.id === id); if (p) Object.assign(p, patch); return; }
+  check(await sb().from('products').update({ ...patch, updated_at: new Date().toISOString() }).eq('id', id));
 }
 
 export async function listAllProducts(): Promise<(PricedProduct & { sellable: boolean })[]> {
@@ -245,6 +261,7 @@ export async function createOrder(input: NewOrderInput): Promise<number> {
   const items = input.items.map((it) => {
     const p = store.find((x) => x.id === it.product_id);
     if (!p) throw new Error('أحد المنتجات لم يعد متاحًا');
+    if (!p.in_stock) throw new Error(`المنتج "${p.title_ar}" غير متوفر حاليًا، احذفه من السلة`);
     const qty = Math.max(1, Math.min(10, Math.floor(it.qty)));
     const col = p.colors.find((c) => c.name === it.color);
     return {

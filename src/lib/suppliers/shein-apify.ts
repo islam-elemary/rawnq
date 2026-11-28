@@ -152,6 +152,16 @@ export const sheinApify: SupplierAdapter = {
       .slice(0, max);
     return { items: full, scanned: candidates.length, matched };
   },
+  async checkMany(urls) {
+    const out = new Map<string, Pick<SupplierProduct, 'cost' | 'in_stock' | 'sizes' | 'images'>>();
+    if (!urls.length) return out;
+    const items = await runActor({ productUrls: urls, maxItems: urls.length });
+    for (const r of items) {
+      const p = normalize(r);
+      if (p) out.set(p.supplier_product_id, { cost: p.cost, in_stock: p.in_stock, sizes: p.sizes, images: p.images });
+    }
+    return out;
+  },
   async check(supplierUrl) {
     const items = await runActor({ productUrls: [supplierUrl], maxItems: 1 });
     const p = items.map(normalize).find(Boolean);

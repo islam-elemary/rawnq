@@ -8,7 +8,7 @@ import { colorHex } from '@/lib/colors';
 import { COLOR_EVENT } from './Gallery';
 import { formatEGP } from '@/lib/pricing';
 
-type Props = { product: { id: string; title: string; price: number; image?: string; colors: Color[]; sizes: string[] } };
+type Props = { product: { id: string; title: string; price: number; image?: string; colors: Color[]; sizes: string[]; inStock: boolean } };
 
 export default function AddToCart({ product }: Props) {
   const { add } = useCart();
@@ -77,12 +77,16 @@ export default function AddToCart({ product }: Props) {
         </div>
       )}
       {err && <div className="error" role="alert">{err}</div>}
+      {!product.inStock ? (
+        <div className="error" role="status" style={{ textAlign: 'center', fontWeight: 600 }}>غير متوفر حاليًا — تابعنا، قد يعود قريبًا</div>
+      ) : (
       <div style={{ display: 'flex', gap: 10 }}>
         <button type="button" className="btn" style={{ flex: 1, minHeight: 52 }} onClick={() => put(true)}>اطلب الآن</button>
         <button type="button" className="btn btn-outline" style={{ minHeight: 52, minWidth: 52 }} onClick={() => put(false)} aria-label="أضف للسلة">
           <Icon name={added ? 'check' : 'bag'} />
         </button>
       </div>
+      )}
       {added && <div className="muted" role="status" style={{ fontSize: 13 }}>تمت الإضافة إلى السلة</div>}
     </div>
   );

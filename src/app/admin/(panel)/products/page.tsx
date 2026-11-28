@@ -2,6 +2,7 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { deleteProducts, getCategories, getSettings, listAllProducts, updateProduct, upsertSupplierProducts } from '@/lib/data';
 import { ConfirmDelete, SelectAll } from './BulkControls';
+import { syncBatch } from '@/lib/sync';
 import { priceProduct } from '@/lib/pricing';
 import type { SupplierProduct } from '@/lib/suppliers/types';
 import { requireAdmin } from '@/lib/admin';
@@ -97,6 +98,20 @@ async function translateExisting() {
       });
     }
     msg = T.lastTranslateError ? `خطأ في الترجمة: ${T.lastTranslateError}` : `تمت ترجمة ${todo.length} منتج`;
+  } catch (e: any) {
+    msg = `خطأ: ${e?.message ?? 'غير معروف'}`;
+  }
+  revalidatePath('/', 'layout');
+  redirect(`/admin/products?m=${encodeURIComponent(msg)}`);
+}
+
+async function syncNow() {
+  'use server';
+  await requireAdmin();
+  let msg: string;
+  try {
+    const r = await syncBatch(Number(process.env.SYNC_BATCH) || 20);
+    msg = `تم فحص ${r.checked} منتج من المورد: تغيّر سعر ${r.priceChanged}، نفد ${r.outOfStock}، عاد للتوفر ${r.backInStock}${r.missing ? `، تعذر فحص ${r.missing}` : ''}`;
   } catch (e: any) {
     msg = `خطأ: ${e?.message ?? 'غير معروف'}`;
   }
@@ -201,6 +216,9 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
           <h2 style={{ margin: 0 }}>كل المنتجات ({products.length})</h2>
           <div className="row-form">
             <form id="bulk-delete" action={removeProducts} />
+            <form action={syncNow}>
+              <button className="btn btn-sm" title="يفحص أقدم المنتجات تحديثًا (السعر والتوفر والمقاسات)">تحديث من المورد الآن</button>
+            </form>
             <ConfirmDelete label="حذف المحدد" />
             <form action={translateExisting}>
               <button className="btn btn-outline btn-sm">ترجمة الأسماء غير المعرّبة ({untranslated})</button>

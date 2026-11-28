@@ -46,7 +46,10 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ c
         <div className="grid">
           {products.map((p) => (
             <Link key={p.id} href={`/p/${p.id}`} className="pcard">
-              <ProductImage src={p.images[0]} alt={p.title_ar} />
+              <div style={{ position: 'relative' }}>
+                <ProductImage src={p.images[0]} alt={p.title_ar} />
+                {!p.in_stock && <div className="oos"><span>غير متوفر</span></div>}
+              </div>
               <div className="pname">{p.title_ar}</div>
               <div className="price">{formatEGP(p.price)}</div>
             </Link>

@@ -47,6 +47,8 @@ export interface SupplierAdapter {
   name: string;
   /** سحب منتجات من رابط قسم مع فلاتر */
   importFrom(query: ImportQuery): Promise<ImportResult>;
+  /** فحص عدة منتجات دفعة واحدة (أرخص وأسرع) — النتيجة حسب رقم المنتج عند المورد */
+  checkMany?(urls: string[]): Promise<Map<string, Pick<SupplierProduct, 'cost' | 'in_stock' | 'sizes' | 'images'>>>;
   /** فحص سعر وتوفر منتج واحد قبل الشراء */
   check(supplierUrl: string): Promise<Pick<SupplierProduct, 'cost' | 'in_stock'> | null>;
 }

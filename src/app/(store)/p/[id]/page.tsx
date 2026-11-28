@@ -23,7 +23,7 @@ export default async function ProductPage({ params }: { params: Promise<{ id: st
           <h1 style={{ margin: '4px 0', fontSize: 20, fontWeight: 600 }}>{p.title_ar}</h1>
         </div>
         <AddToCart
-          product={{ id: p.id, title: p.title_ar, price: p.price, image: p.images[0], colors: p.colors, sizes: p.sizes }}
+          product={{ id: p.id, title: p.title_ar, price: p.price, image: p.images[0], colors: p.colors, sizes: p.sizes, inStock: p.in_stock }}
         />
         <ProductInfo p={p} />
       </div>
