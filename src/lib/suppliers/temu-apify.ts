@@ -19,8 +19,15 @@ async function runActor(input: Record<string, unknown>): Promise<any[]> {
     body: JSON.stringify(input),
     cache: 'no-store',
   });
-  if (!res.ok) throw new Error(`Apify ${res.status}: ${(await res.text()).slice(0, 200)}`);
-  return res.json();
+  if (!res.ok) {
+    const body = (await res.text()).slice(0, 300);
+    if (res.status === 408 || /timed?[- ]?out/i.test(body)) throw new Error('استغرق السحب من TEMU وقتًا أطول من المسموح — قلل «عدد المنتجات» إلى 10 أو أقل وحاول مرة أخرى');
+    if (res.status === 402 || /credit|usage|limit/i.test(body)) throw new Error(`رصيد Apify لا يكفي أو تجاوزت الحد: ${body}`);
+    throw new Error(`Apify ${res.status}: ${body}`);
+  }
+  const data = await res.json();
+  if (!Array.isArray(data)) throw new Error(`رد غير متوقع من Apify: ${JSON.stringify(data).slice(0, 200)}`);
+  return data.filter((r: any) => !r?.error && !r?.errorMessage);
 }
 
 const num = (v: unknown): number =>
@@ -30,14 +37,17 @@ const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9؀-ۿ]+/g, '-').rep
 const goodsIdOf = (url: string) => url.match(/-g-(\d+)\.html/)?.[1] ?? url.match(/goods_id=(\d+)/)?.[1] ?? null;
 const canonical = (id: string) => `https://www.temu.com/-g-${id}.html`;
 
+/** عملات مربوطة بالدولار (ثابتة) — لغيرها استخدم TEMU_FX_TO_USD */
+const FX_TO_USD: Record<string, number> = { SAR: 0.2667, AED: 0.2723, QAR: 0.2747, BHD: 2.6596, OMR: 2.6008, KWD: 3.25, JOD: 1.4104 };
+
 /** السعر بالدولار: الأداة قد تُرجع العملة المحلية للمتجر الإقليمي */
 function usdPrice(r: any): number {
   const cur = String(r.currency ?? 'USD').toUpperCase();
   const p = num(r.price ?? r.salePrice ?? r.minPrice);
   if (!p) return 0;
-  if (cur === 'USD') return p;
-  const rate = Number(process.env.TEMU_FX_TO_USD ?? 0); // مثال: للجنيه 0.0204
-  return rate ? p * rate : 0;
+  if (cur === 'USD' || cur === '$') return p;
+  const rate = FX_TO_USD[cur] ?? Number(process.env.TEMU_FX_TO_USD ?? 0);
+  return rate ? Math.round(p * rate * 100) / 100 : 0;
 }
 
 /** قراءة اسم الخاصية من صيغ SKU المختلفة */
@@ -106,7 +116,8 @@ function splitByColor(r: any): SupplierProduct[] {
     const stock = !(s?.stock === 0 || s?.stockQuantity === 0 || s?.isOnSale === false || s?.available === false || s?.soldOut === true || s?.inStock === false);
     let p = num(s?.price ?? s?.salePrice ?? s?.normalPrice ?? s?.priceUsd);
     if (p && b.cost && p > b.cost * 20) p = p / 100; // بعض الأدوات تُرجع السعر بالسنت
-    if (p && String(s?.currency ?? r.currency ?? 'USD').toUpperCase() !== 'USD') p = 0;
+    const sc = String(s?.currency ?? r.currency ?? 'USD').toUpperCase();
+    if (p && sc !== 'USD' && sc !== '$') p = FX_TO_USD[sc] ? Math.round(p * FX_TO_USD[sc] * 100) / 100 : 0;
     const g = groups.get(color) ?? { sizes: new Set<string>(), prices: [], stock: false, order: i, sales: 0 };
     if (size && stock) g.sizes.add(size);
     if (p) g.prices.push(p);
@@ -134,15 +145,25 @@ function splitByColor(r: any): SupplierProduct[] {
     });
 }
 
-function toUrl(input: string): { startUrls: { url: string }[]; isProduct: boolean } {
+/**
+ * توحيد الرابط: نحذف بادئة الدولة (/sa/ ، /eg-en/ …) وكل المتغيرات بعد ؟
+ * لأن أداة السحب تتجاهل المتاجر الإقليمية غير المعروفة وترجع 0 نتائج.
+ * النتيجة: رابط الموقع الأمريكي بالدولار مثل https://www.temu.com/baby-sets-o3-1915.html
+ */
+function toUrl(input: string): { startUrls: { url: string }[]; isProduct: boolean; label: string } {
   const t = input.trim();
-  if (/^\d+$/.test(t)) return { startUrls: [{ url: `https://www.temu.com/-o3-${t}.html` }], isProduct: false };
+  if (/^\d+$/.test(t)) return { startUrls: [{ url: `https://www.temu.com/-o3-${t}.html` }], isProduct: false, label: `قسم ${t}` };
   let u: URL;
   try { u = new URL(t); } catch { throw new Error('الصق رابط قسم أو منتج من TEMU'); }
-  if (!/temu\.com$/.test(u.hostname)) throw new Error('هذا ليس رابطًا من temu.com');
-  if (/search_result|search_key/.test(u.pathname + u.search)) throw new Error('روابط البحث غير مدعومة في TEMU. افتح قسمًا (مثل فساتين نسائية) وانسخ رابطه — يحتوي على ‎-o3-‎ أو category');
+  if (!/(^|\.)temu\.com$/.test(u.hostname)) throw new Error('هذا ليس رابطًا من temu.com');
+  if (/search_result|search_key/.test(u.pathname + u.search)) throw new Error('روابط البحث غير مدعومة في TEMU. افتح قسمًا (مثل فساتين نسائية) وانسخ رابطه — يحتوي على ‎-o3-‎');
   const gid = goodsIdOf(t);
-  return { startUrls: [{ url: gid ? canonical(gid) : t.split('#')[0] }], isProduct: !!gid };
+  if (gid) return { startUrls: [{ url: canonical(gid) }], isProduct: true, label: `منتج ${gid}` };
+  const last = decodeURIComponent(u.pathname.split('/').filter(Boolean).pop() ?? '');
+  const opt = last.match(/^(.*?)-?o3-(\d+)\.html$/);
+  if (!opt) throw new Error('الرابط لا يحتوي على رقم قسم (‎-o3-رقم.html‎). افتح القسم في TEMU وانسخ رابطه، أو اكتب رقم القسم فقط مثل 1915');
+  const slugPart = /^[a-z0-9-]+$/i.test(opt[1]) ? opt[1] : '';
+  return { startUrls: [{ url: `https://www.temu.com/${slugPart ? slugPart + '-' : '-'}o3-${opt[2]}.html` }], isProduct: false, label: `قسم ${opt[2]}` };
 }
 
 export const temuApify: SupplierAdapter = {
@@ -160,9 +181,13 @@ export const temuApify: SupplierAdapter = {
     if (src.isProduct) {
       picked = [];
     } else {
-      const pool = filtering ? Math.min(Math.max(max * 3, 30), 120) : Math.min(max, 120);
-      const listing = await runActor({ startUrls: src.startUrls, maxItems: pool, getProductDetails: false, extractReviews: false });
-      if (!listing.length) throw new Error('أداة السحب لم ترجع منتجات لهذا القسم. جرّب رابط قسم من www.temu.com (الموقع الأمريكي بالدولار) أو رابط منتج مباشر');
+      const pool = filtering ? Math.min(Math.max(max * 3, 20), 60) : Math.min(max, 60);
+      let listing = await runActor({ startUrls: src.startUrls, maxItems: pool, getProductDetails: false, extractReviews: false });
+      const id = src.startUrls[0].url.match(/o3-(\d+)\.html/)?.[1];
+      if (!listing.length && id && !src.startUrls[0].url.includes('/-o3-')) {
+        listing = await runActor({ startUrls: [{ url: `https://www.temu.com/-o3-${id}.html` }], maxItems: pool, getProductDetails: false, extractReviews: false });
+      }
+      if (!listing.length) throw new Error(`أداة السحب لم ترجع منتجات من ${src.label} (${src.startUrls[0].url}). افتح الرابط في المتصفح وتأكد أنه يعرض منتجات، أو جرّب قسمًا آخر`);
       const candidates = listing.map(fromListing).filter((p): p is SupplierProduct => p !== null);
       if (!candidates.length) throw new Error(`رجعت ${listing.length} نتيجة بصيغة غير متوقعة (العملة: ${listing[0]?.currency ?? '?'}). الحقول: ${Object.keys(listing[0] ?? {}).slice(0, 15).join(', ')}`);
       scanned = candidates.length;
@@ -172,7 +197,7 @@ export const temuApify: SupplierAdapter = {
         .filter((p) => !kw.length || kw.every((w) => p.title_src.toLowerCase().includes(w)))
         .filter((p) => !accept || accept({ ...p, supplier_product_id: '' })) // فلتر السعر/التقييم على مستوى المنتج
         .sort(demand)
-        .slice(0, filtering ? max * 2 : max);
+        .slice(0, Math.min(filtering ? Math.ceil(max * 1.5) : max, 25));
       if (!picked.length) return { items: [], scanned, matched: 0 };
     }
 
