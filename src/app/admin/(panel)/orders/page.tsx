@@ -4,7 +4,7 @@ import { listAllProducts, listOrders, setOrderStatus } from '@/lib/data';
 import { requireAdmin } from '@/lib/admin';
 import { formatEGP } from '@/lib/pricing';
 import { STATUS_FLOW, STATUS_LABELS, type OrderStatus } from '@/lib/types';
-import { PAYMENT_LABELS, REVIEW_COUPON_DAYS, REVIEW_COUPON_VALUE } from '@/lib/policy';
+import { PAYMENT_LABELS, REVIEW_COUPON_DAYS, REVIEW_COUPON_MIN_ORDER, REVIEW_COUPON_VALUE } from '@/lib/policy';
 import { orderToken } from '@/lib/auth';
 import { siteUrl } from '@/lib/site';
 
@@ -103,7 +103,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                           )}
                           {o.status === 'delivered' ? (
                             <a className="btn btn-gold btn-sm" target="_blank" rel="noreferrer"
-                              href={waLink(o.phone, `مرحبًا ${o.customer_name} 💙 نتمنى أن تكون طلبيتك من رونق (رقم ${o.id}) نالت إعجابك. قيّم مشترياتك من الرابط واحصل فورًا على كوبون خصم ${REVIEW_COUPON_VALUE} ج.م صالح ${REVIEW_COUPON_DAYS} أيام:\n${trackUrl(o.id)}`)}>
+                              href={waLink(o.phone, `مرحبًا ${o.customer_name} 💙 نتمنى أن تكون طلبيتك من رونق (رقم ${o.id}) نالت إعجابك. قيّم مشترياتك من الرابط واحصل فورًا على كوبون خصم ${REVIEW_COUPON_VALUE} ج.م على طلبك القادم (من ${REVIEW_COUPON_MIN_ORDER} ج.م) صالح ${REVIEW_COUPON_DAYS} أيام:\n${trackUrl(o.id)}`)}>
                               ⭐ اطلب تقييم (واتساب)
                             </a>
                           ) : (

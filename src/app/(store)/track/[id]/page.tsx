@@ -4,7 +4,7 @@ import { notFound } from 'next/navigation';
 import { verifyOrderToken } from '@/lib/auth';
 import { getOrder, listCoupons, listStoreProducts, orderReviews } from '@/lib/data';
 import { formatEGP } from '@/lib/pricing';
-import { REVIEW_COUPON_DAYS, REVIEW_COUPON_VALUE } from '@/lib/policy';
+import { REVIEW_COUPON_DAYS, REVIEW_COUPON_MIN_ORDER, REVIEW_COUPON_VALUE } from '@/lib/policy';
 import { CUSTOMER_STEPS } from '@/lib/types';
 import { ProductImage } from '@/components/ui';
 import { reviewAction } from './actions';
@@ -53,7 +53,7 @@ export default async function Track({ params, searchParams }: { params: Promise<
         <h2 style={{ fontSize: 16, margin: '0 0 8px' }}>{delivered ? 'قيّم مشترياتك' : 'المنتجات'}</h2>
         {delivered && !myCoupon && (
           <p style={{ margin: '0 0 10px', fontSize: 14, background: '#fffaf0', padding: 10, borderRadius: 10 }}>
-            🎁 قيّم أي منتج واحصل فورًا على كوبون خصم <b>{REVIEW_COUPON_VALUE} ج.م</b> على طلبك القادم، صالح لمدة {REVIEW_COUPON_DAYS} أيام.
+            🎁 قيّم أي منتج واحصل فورًا على كوبون خصم <b>{REVIEW_COUPON_VALUE} ج.م</b> على طلبك القادم (بقيمة {REVIEW_COUPON_MIN_ORDER} ج.م أو أكثر)، صالح لمدة {REVIEW_COUPON_DAYS} أيام.
           </p>
         )}
         {e && <div className="error" role="alert" style={{ marginBottom: 10 }}>{e}</div>}
@@ -61,7 +61,7 @@ export default async function Track({ params, searchParams }: { params: Promise<
           <div className="coupon-box" style={{ marginBottom: 12 }}>
             <div>{ok ? 'شكرًا لتقييمك! 💙 هدية رونق لك:' : 'كوبون الشكر الخاص بك:'}</div>
             <b className="code" dir="ltr">{myCoupon}</b>
-            <div style={{ fontSize: 14 }}>خصم {REVIEW_COUPON_VALUE} ج.م على أي منتج — استخدام مرة واحدة
+            <div style={{ fontSize: 14 }}>خصم {REVIEW_COUPON_VALUE} ج.م على طلب بقيمة {REVIEW_COUPON_MIN_ORDER} ج.م أو أكثر — استخدام مرة واحدة
               {cinfo?.expires_at && <> — ينتهي {new Date(cinfo.expires_at).toLocaleString('ar-EG', { dateStyle: 'medium', timeStyle: 'short' })}</>}
               {cinfo && cinfo.max_uses != null && cinfo.uses >= cinfo.max_uses && <b style={{ color: '#8c2f17' }}> (تم استخدامه)</b>}
             </div>

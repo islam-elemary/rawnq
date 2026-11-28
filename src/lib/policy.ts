@@ -157,6 +157,6 @@ export function sizeGuideFor(category: string) {
 }
 
 /* ------------------------------ كوبون شكر التقييم ------------------------------ */
-export const REVIEW_COUPON_VALUE = 50; // ج.م
+export const REVIEW_COUPON_VALUE = 20; // ج.م
 export const REVIEW_COUPON_DAYS = 3;
-export const REVIEW_COUPON_MIN_ORDER = 0; // أقل قيمة طلب لاستخدام كوبون التقييم
+export const REVIEW_COUPON_MIN_ORDER = 500; // أقل قيمة طلب لاستخدام كوبون التقييم

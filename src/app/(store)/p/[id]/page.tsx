@@ -123,7 +123,7 @@ export default async function ProductPage({ params }: Props) {
       <section className="card" id="reviews" style={{ padding: '14px 16px', marginTop: 18 }}>
         <h2 className="kufi" style={{ margin: '0 0 6px', fontSize: 18 }}>تقييمات العملاء {reviews.length > 0 && <span className="muted" style={{ fontSize: 14 }}>({reviews.length})</span>}</h2>
         {reviews.length === 0 ? (
-          <p className="muted" style={{ margin: 0, fontSize: 14 }}>لا توجد تقييمات بعد. اشترِ المنتج وقيّمه بعد الاستلام واحصل على كوبون خصم 50 ج.م 🎁</p>
+          <p className="muted" style={{ margin: 0, fontSize: 14 }}>لا توجد تقييمات بعد. اشترِ المنتج وقيّمه بعد الاستلام واحصل على كوبون خصم 20 ج.م 🎁</p>
         ) : (
           <>
             <div className="prate" style={{ fontSize: 15, marginBottom: 6 }}><Stars value={avg} size={18} /> <b>{avg.toFixed(1)} من 5</b></div>

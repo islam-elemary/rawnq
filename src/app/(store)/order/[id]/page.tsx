@@ -28,7 +28,7 @@ export default async function OrderDone({ params, searchParams }: { params: Prom
       </p>
       {track && (
         <p style={{ margin: 0, fontSize: 14 }}>
-          تابع حالة طلبك في أي وقت من <Link href={track} style={{ color: '#1e6fa8', fontWeight: 700 }}>صفحة تتبع الطلب</Link> — احفظ الرابط، وبعد الاستلام قيّم مشترياتك واحصل على كوبون خصم 50 ج.م 🎁
+          تابع حالة طلبك في أي وقت من <Link href={track} style={{ color: '#1e6fa8', fontWeight: 700 }}>صفحة تتبع الطلب</Link> — احفظ الرابط، وبعد الاستلام قيّم مشترياتك واحصل على كوبون خصم 20 ج.م 🎁
         </p>
       )}
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
