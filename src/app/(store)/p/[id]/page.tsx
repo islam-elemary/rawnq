@@ -2,8 +2,8 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { getStoreProduct } from '@/lib/data';
 import { formatEGP } from '@/lib/pricing';
-import { ProductImage } from '@/components/ui';
 import AddToCart from './AddToCart';
+import Gallery from './Gallery';
 import ProductInfo from '@/components/ProductInfo';
 
 export const dynamic = 'force-dynamic';
@@ -12,13 +12,10 @@ export default async function ProductPage({ params }: { params: Promise<{ id: st
   const { id } = await params;
   const p = await getStoreProduct(id);
   if (!p) notFound();
-  const imgs = p.images.length ? p.images : [undefined];
 
   return (
     <div className="pdp">
-      <div className="gallery">
-        {imgs.map((src, i) => <ProductImage key={i} src={src} alt={`${p.title_ar} — صورة ${i + 1}`} />)}
-      </div>
+      <Gallery images={p.images} title={p.title_ar} />
       <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
         <div>
           <div className="muted" style={{ fontSize: 13 }}>

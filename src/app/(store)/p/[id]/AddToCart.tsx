@@ -5,6 +5,7 @@ import { useCart } from '@/components/cart';
 import { Icon } from '@/components/ui';
 import type { Color } from '@/lib/types';
 import { colorHex } from '@/lib/colors';
+import { COLOR_EVENT } from './Gallery';
 
 type Props = { product: { id: string; title: string; price: number; image?: string; colors: Color[]; sizes: string[] } };
 
@@ -32,7 +33,7 @@ export default function AddToCart({ product }: Props) {
           <div className="swatches">
             {product.colors.map((c) => (
               <button key={c.name} type="button" aria-label={c.name} aria-pressed={color === c.name}
-                className={`swatch ${color === c.name ? 'on' : ''}`} onClick={() => setColor(c.name)}>
+                className={`swatch ${color === c.name ? 'on' : ''}`} onClick={() => { setColor(c.name); window.dispatchEvent(new CustomEvent(COLOR_EVENT, { detail: c.image ?? null })); }}>
                 {c.image ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img src={c.image} alt="" style={{ width: '100%', height: '100%', borderRadius: 18, objectFit: 'cover', display: 'block' }} />
