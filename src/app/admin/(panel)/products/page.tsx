@@ -75,6 +75,8 @@ async function importProducts(fd: FormData) {
     });
     const n = await upsertSupplierProducts(items, category);
     msg = `فحصت ${r.scanned} منتج، طابق الفلاتر ${r.matched}، وتم استيراد ${n}${!translationEnabled() ? ' (بدون ترجمة: أضف ANTHROPIC_API_KEY)' : T.lastTranslateError ? ` — تعذرت الترجمة: ${T.lastTranslateError}` : ' مع الترجمة للعربية'}`;
+    const blind = items.filter((i) => !i.colors.length && !i.sizes.length).length;
+    if (supplier.id === 'temu' && blind) msg += ` — تنبيه: ${blind} منتج بدون ألوان ومقاسات؛ افتح «فحص منتج TEMU» وأرسل صورة البيانات الخام`;
   } catch (e: any) {
     msg = `خطأ: ${e?.message ?? 'غير معروف'}`;
   }
@@ -190,7 +192,10 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
       <h1 className="kufi">المنتجات والاستيراد</h1>
 
       <form action={importProducts} className="panel" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <h2>استيراد من المورد</h2>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <h2 style={{ margin: 0 }}>استيراد من المورد</h2>
+          <a href="/admin/temu-check" className="btn btn-outline btn-sm">فحص منتج TEMU</a>
+        </div>
         <div style={{ display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))' }}>
           <div className="field"><label htmlFor="supplier">المورد</label>
             <select id="supplier" name="supplier" className="input">{Object.values(suppliers).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>

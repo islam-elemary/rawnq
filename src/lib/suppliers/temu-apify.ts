@@ -50,18 +50,69 @@ function usdPrice(r: any): number {
   return rate ? Math.round(p * rate * 100) / 100 : 0;
 }
 
-/** قراءة اسم الخاصية من صيغ SKU المختلفة */
-function specOf(sku: any, re: RegExp): string | undefined {
-  for (const [k, v] of Object.entries(sku ?? {})) if (re.test(k) && (typeof v === 'string' || typeof v === 'number')) return String(v);
-  const lists = [sku?.specs, sku?.specList, sku?.spec, sku?.options, sku?.attributes].filter(Array.isArray) as any[][];
-  for (const list of lists) {
-    for (const s of list) {
-      const key = String(s?.specKey ?? s?.spec_key ?? s?.name ?? s?.key ?? s?.parentName ?? '');
-      const val = s?.specValue ?? s?.spec_value ?? s?.value ?? s?.valueName;
-      if (re.test(key) && val != null) return String(val);
+const COLOR_RE = /colou?r|اللون|لون|farbe|couleur|style|pattern/i;
+const SIZE_RE = /size|المقاس|مقاس|größe|taille|shoe|eu|us\s*size/i;
+const isScalar = (v: unknown) => typeof v === 'string' || typeof v === 'number';
+
+/**
+ * يبحث عن قيمة خاصية (لون/مقاس) داخل SKU مهما كانت صيغته:
+ * { color: 'Black' } — { specs: [{ specKey:'Color', specValue:'Black' }] } — { attributes: { Color: 'Black' } }
+ * — { specText: 'Black, 42' } ... (بحث متداخل حتى 3 مستويات)
+ */
+function specOf(sku: any, re: RegExp, depth = 0): string | undefined {
+  if (!sku || typeof sku !== 'object' || depth > 3) return undefined;
+  if (Array.isArray(sku)) {
+    for (const s of sku) {
+      if (s && typeof s === 'object' && !Array.isArray(s)) {
+        const parent = [s.parentName, s.parent_name, s.specKey, s.spec_key, s.attrName, s.propName].find(isScalar);
+        const key = parent ?? [s.name, s.key, s.label, s.type, s.title].find(isScalar);
+        const val = [s.specValue, s.spec_value, s.value, s.valueName, s.value_name, s.attrValue, s.propValue, s.text, parent != null ? s.name : undefined].find(isScalar);
+        if (key != null && val != null && re.test(String(key))) return String(val);
+      }
+      const v = specOf(s, re, depth + 1);
+      if (v) return v;
+    }
+    return undefined;
+  }
+  for (const [k, v] of Object.entries(sku)) {
+    if (re.test(k) && isScalar(v) && String(v).trim() && !/id$/i.test(k)) return String(v);
+  }
+  for (const [k, v] of Object.entries(sku)) {
+    if (v && typeof v === 'object' && !/image|img|thumb|price|gallery/i.test(k)) {
+      const r = specOf(v, re, depth + 1);
+      if (r) return r;
     }
   }
   return undefined;
+}
+
+/** خيارات المنتج بصيغة [{ name:'Color', values:[...] }] بدل تركيبات SKU */
+function optionLists(r: any): { colors: { name: string; img?: string }[]; sizes: string[] } | null {
+  const lists = [r.skus, r.options, r.skuOptions, r.variants, r.specs].filter(Array.isArray) as any[][];
+  for (const list of lists) {
+    const opts = list.filter((o) => o && Array.isArray(o.values ?? o.options ?? o.items));
+    if (!opts.length) continue;
+    const vals = (o: any) => (o.values ?? o.options ?? o.items) as any[];
+    const label = (v: any) => String(isScalar(v) ? v : v?.name ?? v?.value ?? v?.specValue ?? v?.text ?? '');
+    const c = opts.find((o) => COLOR_RE.test(String(o.name ?? o.key ?? o.specKey ?? o.title ?? '')));
+    const z = opts.find((o) => SIZE_RE.test(String(o.name ?? o.key ?? o.specKey ?? o.title ?? '')));
+    if (!c && !z) continue;
+    return {
+      colors: c ? vals(c).map((v) => ({ name: label(v), img: isScalar(v) ? undefined : v?.image ?? v?.imageUrl ?? v?.thumbUrl ?? v?.img })).filter((x) => x.name) : [],
+      sizes: z ? vals(z).filter((v) => isScalar(v) || v?.inStock !== false && v?.available !== false && v?.soldOut !== true).map(label).filter(Boolean) : [],
+    };
+  }
+  return null;
+}
+
+/** "Black / 42" أو "Black, 42" ← لون ومقاس عند غياب الحقول المنفصلة */
+function fromText(sku: any): { color?: string; size?: string } {
+  const t = [sku?.specText, sku?.spec, sku?.specs, sku?.title, sku?.name, sku?.skuName, sku?.desc].find((x) => typeof x === 'string');
+  if (!t) return {};
+  const parts = String(t).split(/\s*[\/,|;·]\s*/).filter(Boolean);
+  const size = parts.find((p) => /^(\d{1,2}(\.\d)?|XXS|XS|S|M|L|XL|XXL|XXXL|\dXL|\d+-\d+\s*(M|Y|months?|years?)|one[- ]size)$/i.test(p.replace(/^(EU|US|UK)\s*/i, '')));
+  const color = parts.find((p) => p !== size);
+  return { color, size };
 }
 
 type Base = Omit<SupplierProduct, 'supplier_product_id' | 'colors' | 'sizes' | 'cost' | 'in_stock' | 'images'> & { goodsId: string; images: string[]; cost: number; in_stock: boolean };
@@ -106,15 +157,33 @@ function splitByColor(r: any): SupplierProduct[] {
   const b = base(r);
   if (!b) return [];
   const { goodsId, ...rest } = b;
-  const skus: any[] = Array.isArray(r.skus) ? r.skus : [];
-  if (!skus.length) return [{ ...rest, supplier_product_id: goodsId, colors: [], sizes: [] }];
+  const opts = optionLists(r);
+  const skus: any[] = (Array.isArray(r.skus) ? r.skus : Array.isArray(r.skuList) ? r.skuList : Array.isArray(r.variants) ? r.variants : [])
+    .filter((x: any) => !(x && Array.isArray(x.values ?? x.options ?? x.items)));
+  if (!skus.length) {
+    if (!opts) return [{ ...rest, supplier_product_id: goodsId, colors: [], sizes: [] }];
+    // خيارات فقط بدون أسعار لكل تركيبة: كل لون منتج بسعر المنتج وكل المقاسات
+    const list = opts.colors.length ? opts.colors : [{ name: '' }];
+    return list.map((c: { name: string; img?: string }) => {
+      const img = c.img ? abs(String(c.img)) : undefined;
+      return {
+        ...rest,
+        supplier_product_id: c.name ? `${goodsId}-${slug(c.name)}` : goodsId,
+        images: img ? [img, ...rest.images.filter((x) => x !== img)] : rest.images,
+        colors: c.name ? [{ name: c.name, hex: '#c9c2b2', ...(img ? { image: img } : {}) }] : [],
+        sizes: opts.sizes,
+        meta: { ...rest.meta, color: c.name || undefined },
+      };
+    });
+  }
 
   const groups = new Map<string, { sizes: Set<string>; prices: number[]; img?: string; stock: boolean; order: number; sales: number }>();
   skus.forEach((s, i) => {
-    const color = specOf(s, /colou?r|اللون/i) ?? '';
-    const size = specOf(s, /size|المقاس/i);
-    const stock = !(s?.stock === 0 || s?.stockQuantity === 0 || s?.isOnSale === false || s?.available === false || s?.soldOut === true || s?.inStock === false);
-    let p = num(s?.price ?? s?.salePrice ?? s?.normalPrice ?? s?.priceUsd);
+    const tx = fromText(s);
+    const color = specOf(s, COLOR_RE) ?? tx.color ?? '';
+    const size = specOf(s, SIZE_RE) ?? tx.size;
+    const stock = !(s?.stock === 0 || s?.stock === '0' || s?.quantity === 0 || s?.limitQuantity === 0 || s?.stockQuantity === 0 || s?.isOnSale === false || s?.available === false || s?.soldOut === true || s?.inStock === false);
+    let p = num(s?.price?.amount ?? s?.price ?? s?.salePrice ?? s?.normalPrice ?? s?.priceUsd ?? s?.normal_price);
     if (p && b.cost && p > b.cost * 20) p = p / 100; // بعض الأدوات تُرجع السعر بالسنت
     const sc = String(s?.currency ?? r.currency ?? 'USD').toUpperCase();
     if (p && sc !== 'USD' && sc !== '$') p = FX_TO_USD[sc] ? Math.round(p * FX_TO_USD[sc] * 100) / 100 : 0;
@@ -122,7 +191,7 @@ function splitByColor(r: any): SupplierProduct[] {
     if (size && stock) g.sizes.add(size);
     if (p) g.prices.push(p);
     g.stock ||= stock;
-    g.img ??= s?.thumbUrl ?? s?.imageUrl ?? s?.image ?? s?.img;
+    g.img ??= s?.thumbUrl ?? s?.thumb_url ?? s?.imageUrl ?? s?.image ?? s?.img ?? s?.picture;
     g.sales += num(s?.salesVolume ?? s?.sales ?? 0);
     groups.set(color, g);
   });
@@ -236,3 +305,11 @@ export const temuApify: SupplierAdapter = {
     return p ? { cost: p.cost, in_stock: p.in_stock } : null;
   },
 };
+
+/** للتشخيص من لوحة الإدارة: يرجع البيانات الخام لمنتج واحد */
+export async function temuRaw(url: string): Promise<any> {
+  const src = /-g-\d+\.html/.test(url) ? canonical(goodsIdOf(url)!) : url;
+  const rows = await runActor({ startUrls: [{ url: src }], maxItems: 1, getProductDetails: true, extractReviews: false });
+  return rows[0] ?? null;
+}
+export const temuParse = splitByColor;
