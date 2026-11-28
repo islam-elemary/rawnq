@@ -27,10 +27,13 @@ export default async function StoreLayout({ children }: { children: React.ReactN
         <div className="container">
           <div className="row">
             <Link href="/" aria-label="رَوْنَق RAWNQ — الرئيسية"><Logo size={40} full /></Link>
-            <Link href="/cart" className="icon-btn" aria-label="السلة">
-              <Icon name="bag" color="#f7f4ec" />
-              <CartBadge />
-            </Link>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <Link href="/account" className="icon-btn" aria-label="حسابي"><Icon name="user" color="#f7f4ec" /></Link>
+              <Link href="/cart" className="icon-btn" aria-label="السلة">
+                <Icon name="bag" color="#f7f4ec" />
+                <CartBadge />
+              </Link>
+            </div>
           </div>
           <form action="/" className="search" role="search">
             <Icon name="search" size={18} color="#566575" stroke={2} />
@@ -48,6 +51,7 @@ export default async function StoreLayout({ children }: { children: React.ReactN
         <Link href="/"><Icon name="home" />الرئيسية</Link>
         <Link href="/#categories"><Icon name="grid" />الأقسام</Link>
         <Link href="/cart"><Icon name="bag" />السلة</Link>
+        <Link href="/account"><Icon name="user" />حسابي</Link>
         {wa ? (
           <a href={`https://wa.me/${wa}`} target="_blank" rel="noreferrer"><Icon name="chat" />واتساب</a>
         ) : (

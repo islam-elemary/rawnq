@@ -1,13 +1,17 @@
 'use server';
 import { after } from 'next/server';
 import { headers } from 'next/headers';
-import { createOrder, evaluateCoupon, getOrder } from '@/lib/data';
+import { createOrder, evaluateCoupon, getOrder, normPhone, upsertCustomer } from '@/lib/data';
+import { signInCustomer } from '@/lib/customer';
 import { notifyNewOrder } from '@/lib/notify';
 import type { NewOrderInput } from '@/lib/types';
 
 export async function placeOrder(input: NewOrderInput): Promise<{ ok: true; id: number } | { ok: false; error: string }> {
   try {
     const id = await createOrder(input);
+    // كل طلب يفتح حساب العميل تلقائيًا (بالاسم ورقم الواتساب) لمتابعة طلباته والاسترجاع
+    const phone = normPhone(input.phone);
+    if (phone) { await upsertCustomer(phone, input.customer_name); await signInCustomer(phone); }
     const h = await headers();
     const host = h.get('x-forwarded-host') ?? h.get('host');
     const site = host ? `https://${host}` : undefined;

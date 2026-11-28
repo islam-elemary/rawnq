@@ -11,7 +11,7 @@ import {
 } from '@/lib/policy';
 import { checkCoupon, placeOrder } from './actions';
 
-export default function CartView({ areas, zones, instapay }: { areas: string[]; zones: ShippingZone[]; instapay?: string }) {
+export default function CartView({ areas, zones, instapay, me }: { areas: string[]; zones: ShippingZone[]; instapay?: string; me?: { name: string; phone: string } }) {
   const cart = useCart();
   const router = useRouter();
   const [err, setErr] = useState('');
@@ -144,8 +144,8 @@ export default function CartView({ areas, zones, instapay }: { areas: string[]; 
 
       <form action={submit} className="card" style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 14, alignSelf: 'start' }}>
         <h2 style={{ margin: 0, fontSize: 18 }}>بيانات التوصيل</h2>
-        <div className="field"><label htmlFor="name">الاسم</label><input id="name" name="name" className="input" required autoComplete="name" /></div>
-        <div className="field"><label htmlFor="phone">رقم الموبايل</label><input id="phone" name="phone" className="input" required inputMode="tel" dir="ltr" placeholder="01xxxxxxxxx" autoComplete="tel" /></div>
+        <div className="field"><label htmlFor="name">الاسم</label><input id="name" name="name" className="input" required autoComplete="name" defaultValue={me?.name} /></div>
+        <div className="field"><label htmlFor="phone">رقم الموبايل (واتساب)</label><input id="phone" name="phone" className="input" required inputMode="tel" dir="ltr" placeholder="01xxxxxxxxx" autoComplete="tel" defaultValue={me?.phone} /></div>
         <div className="field">
           <label htmlFor="gov">المحافظة</label>
           <select id="gov" className="input" required value={gov} onChange={(e) => { setGov(e.target.value); setCity(''); }}>

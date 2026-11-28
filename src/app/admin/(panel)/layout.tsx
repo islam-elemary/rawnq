@@ -19,6 +19,7 @@ const links = [
   { href: '/admin/pricing', icon: 'percent', label: 'التسعير والهوامش' },
   { href: '/admin/shipping', icon: 'truck', label: 'أسعار التوصيل' },
   { href: '/admin/offers', icon: 'percent', label: 'العروض والكوبونات' },
+  { href: '/admin/returns', icon: 'truck', label: 'الاسترجاع' },
   { href: '/admin/reviews', icon: 'star', label: 'التقييمات' },
 ];
 

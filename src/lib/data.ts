@@ -3,10 +3,11 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { priceProduct, isSellable } from './pricing.ts';
 import { cache } from 'react';
 import type {
-  Category, Coupon, NewOrderInput, Order, OrderStatus, PricedProduct, Product, RatingStat, Review, Settings,
+  Category, Coupon, Customer, NewOrderInput, Order, OrderStatus, PricedProduct, Product, RatingStat, Review, ReturnRequest, ReturnStatus, Settings,
 } from './types.ts';
+import { RETURN_REASONS, RETURN_STATUS_LABELS } from './types.ts';
 import type { SupplierProduct } from './suppliers/types.ts';
-import { REVIEW_COUPON_DAYS, REVIEW_COUPON_MIN_ORDER, REVIEW_COUPON_VALUE } from './policy.ts';
+import { RETURN_DAYS, REVIEW_COUPON_DAYS, REVIEW_COUPON_MIN_ORDER, REVIEW_COUPON_VALUE } from './policy.ts';
 import { COD_DEPOSIT, DEFAULT_ZONES, GOVERNORATES, PAYMENT_LABELS, codEligibility, freeShipping, shippingQuote, type ShippingZone } from './policy.ts';
 
 /* ------------------------------------------------------------------ */
@@ -410,25 +411,33 @@ export async function createOrder(input: NewOrderInput): Promise<number> {
   return o.id;
 }
 
-export async function listOrders(status?: OrderStatus): Promise<Order[]> {
+export async function listOrders(status?: OrderStatus, limit = 300): Promise<Order[]> {
   if (isDemo) return mem().orders.filter((o) => !status || o.status === status);
-  let q = sb().from('orders').select('*, items:order_items(*)').order('id', { ascending: false }).limit(300);
+  let q = sb().from('orders').select('*, items:order_items(*)').order('id', { ascending: false }).limit(limit);
   if (status) q = q.eq('status', status);
-  return (check(await q) as any[]).map((o) => ({ ...o, total: +o.total, total_cost: +o.total_cost }));
+  return (check(await q) as any[]).map(numOrder);
 }
+
+const numOrder = (o: any): Order => ({
+  ...o, total: +o.total, total_cost: +o.total_cost, discount: o.discount == null ? 0 : +o.discount,
+  shipping_fee: o.shipping_fee == null ? 0 : +o.shipping_fee, deposit: o.deposit == null ? 0 : +o.deposit,
+  items: (o.items ?? []).map((i: any) => ({ ...i, unit_price: +i.unit_price, unit_cost: +i.unit_cost })),
+});
 
 export async function getOrder(id: number): Promise<Order | null> {
   if (!Number.isFinite(id)) return null;
   if (isDemo) return mem().orders.find((o) => o.id === id) ?? null;
   const r = await sb().from('orders').select('*, items:order_items(*)').eq('id', id).maybeSingle();
   if (r.error || !r.data) return null;
-  const o = r.data as any;
-  return { ...o, total: +o.total, total_cost: +o.total_cost, discount: o.discount == null ? 0 : +o.discount };
+  return numOrder(r.data);
 }
 
 export async function setOrderStatus(id: number, status: OrderStatus) {
-  if (isDemo) { const o = mem().orders.find((x) => x.id === id); if (o) o.status = status; return; }
-  check(await sb().from('orders').update({ status }).eq('id', id));
+  const delivered_at = status === 'delivered' ? new Date().toISOString() : null;
+  if (isDemo) { const o = mem().orders.find((x) => x.id === id); if (o) { o.status = status; o.delivered_at = delivered_at; } return; }
+  const r = await sb().from('orders').update({ status, delivered_at }).eq('id', id);
+  if (r.error && /column/i.test(r.error.message)) check(await sb().from('orders').update({ status }).eq('id', id)); // قبل migration-007
+  else check(r);
   check(await sb().from('order_events').insert({ order_id: id, status }));
 }
 
@@ -546,4 +555,122 @@ export async function setReviewApproved(id: number, approved: boolean) {
 export async function deleteReview(id: number) {
   if (isDemo) { gx.__rq_reviews! = gx.__rq_reviews!.filter((x) => x.id !== id); return; }
   check(await sb().from('reviews').delete().eq('id', id));
+}
+
+/* ------------------------------ حسابات العملاء ------------------------------ */
+
+/** توحيد رقم الموبايل المصري إلى 01xxxxxxxxx أو null إن كان غير صالح */
+export function normPhone(raw: string): string | null {
+  let d = (raw ?? '').replace(/[^\d٠-٩]/g, '').replace(/[٠-٩]/g, (c) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(c)));
+  if (d.startsWith('0020')) d = d.slice(4);
+  else if (d.startsWith('20') && d.length === 12) d = d.slice(2);
+  if (d.length === 10 && d.startsWith('1')) d = '0' + d;
+  return /^01[0125]\d{8}$/.test(d) ? d : null;
+}
+const phoneVariants = (p: string) => [p, p.slice(1), `20${p.slice(1)}`, `+20${p.slice(1)}`];
+const firstName = (n: string) => normalizeName(n).split(' ')[0] ?? '';
+function normalizeName(s: string) {
+  return s.replace(/[\u064B-\u0652\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+const gc = globalThis as unknown as { __rq_customers?: Customer[]; __rq_returns?: ReturnRequest[]; __rq_retid?: number };
+gc.__rq_customers ??= [];
+gc.__rq_returns ??= [];
+
+export async function getCustomer(phone: string): Promise<Customer | null> {
+  if (isDemo) return gc.__rq_customers!.find((c) => c.phone === phone) ?? null;
+  const r = await sb().from('customers').select('*').eq('phone', phone).maybeSingle();
+  return r.error ? null : (r.data as Customer | null);
+}
+
+export async function listCustomers(): Promise<Customer[]> {
+  if (isDemo) return gc.__rq_customers!;
+  const r = await sb().from('customers').select('*').limit(5000);
+  return r.error ? [] : (r.data as Customer[]);
+}
+
+/** حفظ/تحديث العميل (عند الطلب أو الدخول) */
+export async function upsertCustomer(phone: string, name: string) {
+  const row = { phone, name: name.trim().slice(0, 60), last_login: new Date().toISOString() };
+  if (isDemo) {
+    const c = gc.__rq_customers!.find((x) => x.phone === phone);
+    if (c) Object.assign(c, row); else gc.__rq_customers!.push({ ...row, created_at: row.last_login });
+    return;
+  }
+  await sb().from('customers').upsert(row); // يتجاهل الخطأ قبل migration-007
+}
+
+/**
+ * دخول العميل بالاسم ورقم الواتساب فقط.
+ * إن كان للرقم حساب أو طلبات سابقة يجب أن يطابق الاسم الأول المسجّل — حماية بسيطة لبيانات العملاء.
+ */
+export async function customerLogin(nameRaw: string, phoneRaw: string): Promise<{ phone: string; name: string }> {
+  const name = nameRaw.trim().replace(/\s+/g, ' ');
+  if (name.length < 2) throw new Error('اكتب اسمك');
+  const phone = normPhone(phoneRaw);
+  if (!phone) throw new Error('رقم الواتساب غير صحيح — اكتبه هكذا: 01xxxxxxxxx');
+  const known = (await getCustomer(phone))?.name ?? (await ordersByPhone(phone))[0]?.customer_name;
+  if (known && firstName(known) !== firstName(name)) {
+    throw new Error('الاسم لا يطابق الاسم المسجّل بهذا الرقم. اكتب اسمك الأول كما كتبته في طلبك، أو تواصل معنا على واتساب.');
+  }
+  await upsertCustomer(phone, known && name.split(' ').length < known.split(' ').length ? known : name);
+  return { phone, name: known ?? name };
+}
+
+export async function ordersByPhone(phone: string): Promise<Order[]> {
+  const v = phoneVariants(phone);
+  if (isDemo) return mem().orders.filter((o) => v.includes(o.phone.replace(/\s/g, '')) || normPhone(o.phone) === phone);
+  const r = await sb().from('orders').select('*, items:order_items(*)').in('phone', v).order('id', { ascending: false }).limit(200);
+  return r.error ? [] : (r.data as any[]).map(numOrder);
+}
+
+/* ------------------------------ طلبات الاسترجاع ------------------------------ */
+
+/** آخر يوم مسموح فيه بطلب الاسترجاع (حسب سياسة المتجر) */
+export function returnDeadline(o: Order): Date | null {
+  if (o.status !== 'delivered') return null;
+  const base = new Date(o.delivered_at ?? o.created_at);
+  return new Date(base.getTime() + RETURN_DAYS * 86400000);
+}
+
+export async function listReturns(phone?: string): Promise<ReturnRequest[]> {
+  if (isDemo) return gc.__rq_returns!.filter((r) => !phone || r.phone === phone);
+  let q = sb().from('returns').select('*').order('id', { ascending: false }).limit(1000);
+  if (phone) q = q.eq('phone', phone);
+  const r = await q;
+  return r.error ? [] : (r.data as ReturnRequest[]);
+}
+
+export async function createReturn(input: { phone: string; orderId: number; productId: string; qty: number; kind: string; reason: string; note?: string }): Promise<ReturnRequest> {
+  const o = await getOrder(input.orderId);
+  if (!o || normPhone(o.phone) !== input.phone) throw new Error('الطلب غير موجود في حسابك');
+  const dl = returnDeadline(o);
+  if (!dl) throw new Error('يمكن طلب الاسترجاع بعد استلام الطلب');
+  if (dl.getTime() < Date.now()) throw new Error(`انتهت مدة الاسترجاع (${RETURN_DAYS} يومًا من الاستلام). تواصل معنا على واتساب إن كان في المنتج عيب.`);
+  const item = o.items.find((i) => i.product_id === input.productId);
+  if (!item) throw new Error('المنتج ليس ضمن هذا الطلب');
+  const prev = (await listReturns(input.phone)).filter((r) => r.order_id === o.id && r.product_id === input.productId && r.status !== 'rejected');
+  const left = item.qty - prev.reduce((a, r) => a + r.qty, 0);
+  if (left <= 0) throw new Error('تم تقديم طلب استرجاع لهذا المنتج بالفعل');
+  const reason = RETURN_REASONS.includes(input.reason) ? input.reason : null;
+  if (!reason) throw new Error('اختر سبب الاسترجاع');
+  const row = {
+    order_id: o.id, product_id: item.product_id, title: [item.title, item.color, item.size].filter(Boolean).join(' — '), phone: input.phone,
+    qty: Math.max(1, Math.min(left, Math.floor(input.qty) || 1)), kind: input.kind === 'exchange' ? 'exchange' as const : 'refund' as const,
+    reason, note: (input.note ?? '').trim().slice(0, 500) || null, status: 'requested' as ReturnStatus,
+  };
+  if (isDemo) {
+    const rr = { ...row, id: (gc.__rq_retid = (gc.__rq_retid ?? 0) + 1), created_at: new Date().toISOString() };
+    gc.__rq_returns!.unshift(rr);
+    return rr;
+  }
+  const r = await sb().from('returns').insert(row).select('*').single();
+  if (r.error) throw new Error(/relation|does not exist/i.test(r.error.message) ? 'الاسترجاع غير مفعّل بعد — تواصل معنا على واتساب' : r.error.message);
+  return r.data as ReturnRequest;
+}
+
+export async function setReturnStatus(id: number, status: ReturnStatus) {
+  if (!(status in RETURN_STATUS_LABELS)) return;
+  if (isDemo) { const r = gc.__rq_returns!.find((x) => x.id === id); if (r) r.status = status; return; }
+  check(await sb().from('returns').update({ status, updated_at: new Date().toISOString() }).eq('id', id));
 }

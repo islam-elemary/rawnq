@@ -163,6 +163,7 @@ export type Order = {
   total: number;
   total_cost: number;
   created_at: string;
+  delivered_at?: string | null;
   items: OrderItem[];
   governorate?: string | null;
   payment_method?: 'cod' | 'instapay' | null;
@@ -184,4 +185,31 @@ export type NewOrderInput = {
   notes?: string;
   items: { product_id: string; color?: string; size?: string; qty: number }[];
   coupon?: string;
+};
+
+export type Customer = { phone: string; name: string; created_at?: string; last_login?: string };
+
+export type ReturnStatus = 'requested' | 'approved' | 'received' | 'refunded' | 'exchanged' | 'rejected';
+export const RETURN_STATUS_LABELS: Record<ReturnStatus, string> = {
+  requested: 'تم استلام الطلب — قيد المراجعة',
+  approved: 'تمت الموافقة — بانتظار استلام المنتج',
+  received: 'تم استلام المنتج وفحصه',
+  refunded: 'تم رد المبلغ',
+  exchanged: 'تم الاستبدال',
+  rejected: 'مرفوض',
+};
+export const RETURN_REASONS = ['المقاس غير مناسب', 'المنتج مختلف عن الصورة', 'عيب أو تلف في المنتج', 'وصلني منتج خاطئ', 'غيّرت رأيي', 'سبب آخر'];
+export type ReturnRequest = {
+  id: number;
+  order_id: number;
+  product_id: string;
+  title: string;
+  phone: string;
+  qty: number;
+  kind: 'refund' | 'exchange';
+  reason: string;
+  note: string | null;
+  status: ReturnStatus;
+  created_at: string;
+  updated_at?: string;
 };

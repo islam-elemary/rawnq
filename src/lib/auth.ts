@@ -53,3 +53,23 @@ export async function verifyOrderToken(id: number, t: string | undefined): Promi
   for (let i = 0; i < t.length; i++) diff |= t.charCodeAt(i) ^ expected.charCodeAt(i);
   return diff === 0;
 }
+
+/* ------------------------------ جلسة العميل ------------------------------ */
+export const CUSTOMER_COOKIE = 'rawnq_customer';
+export const CUSTOMER_MAX_AGE = 60 * 60 * 24 * 180; // 6 أشهر
+
+export async function makeCustomerToken(phone: string): Promise<string> {
+  const exp = Math.floor(Date.now() / 1000) + CUSTOMER_MAX_AGE;
+  return `${phone}.${exp}.${(await hmac(`c:${phone}.${exp}`)).slice(0, 32)}`;
+}
+
+export async function verifyCustomerToken(token: string | undefined): Promise<string | null> {
+  if (!token) return null;
+  const [phone, exp, sig] = token.split('.');
+  if (!phone || !exp || !sig || +exp < Date.now() / 1000) return null;
+  const expected = (await hmac(`c:${phone}.${exp}`)).slice(0, 32);
+  if (expected.length !== sig.length) return null;
+  let diff = 0;
+  for (let i = 0; i < sig.length; i++) diff |= sig.charCodeAt(i) ^ expected.charCodeAt(i);
+  return diff === 0 ? phone : null;
+}

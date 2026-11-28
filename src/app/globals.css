@@ -172,3 +172,17 @@ td { padding: 10px; border-bottom: 1px solid #f1ecdf; vertical-align: top; }
 .star-input input:focus-visible + label { outline: 2px solid #1e6fa8; border-radius: 4px; }
 .coupon-box { border: 2px dashed #d9a21b; background: #fffaf0; border-radius: 14px; padding: 16px; text-align: center; display: flex; flex-direction: column; gap: 6px; }
 .coupon-box b.code { font-size: 26px; letter-spacing: 3px; color: #0b3a5b; }
+
+/* --- لوحة الأداء --- */
+.dash-h { font-size: 18px; margin: 8px 0 -4px; color: var(--sea); }
+.dash-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+.dash-2 .panel { margin: 0; }
+.hbar { display: grid; grid-template-columns: minmax(90px, 38%) 1fr auto; align-items: center; gap: 10px; padding: 5px 0; font-size: 13px; }
+.hbar-l { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hbar-t { background: #eef2f5; border-radius: 4px; height: 12px; overflow: hidden; }
+.hbar-t i { display: block; height: 100%; background: #1e6fa8; border-radius: 4px 0 0 4px; }
+.hbar-v { font-weight: 600; white-space: nowrap; color: var(--sea); }
+.vbars { display: flex; align-items: flex-end; gap: 2px; height: 150px; border-bottom: 1px solid #cfd6dc; margin: 8px 0 6px; direction: ltr; }
+.vbar { flex: 1; height: 100%; display: flex; align-items: flex-end; cursor: default; }
+.vbar i { display: block; width: 100%; background: #1e6fa8; border-radius: 4px 4px 0 0; }
+.vbar:hover i { background: #0b3a5b; }
