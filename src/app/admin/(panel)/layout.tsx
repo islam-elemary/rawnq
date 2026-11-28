@@ -21,6 +21,7 @@ const links = [
   { href: '/admin/offers', icon: 'percent', label: 'العروض والكوبونات' },
   { href: '/admin/returns', icon: 'truck', label: 'الاسترجاع' },
   { href: '/admin/reviews', icon: 'star', label: 'التقييمات' },
+  { href: '/admin/notifications', icon: 'bell', label: 'الإشعارات' },
 ];
 
 export default async function PanelLayout({ children }: { children: React.ReactNode }) {

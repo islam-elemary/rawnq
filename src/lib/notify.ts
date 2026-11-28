@@ -19,23 +19,59 @@ function targets() {
     .filter((t) => t.phone.length > 5 && t.apikey);
 }
 
-/** رسالة واتساب لصاحب المتجر */
-export async function sendOwner(text: string) {
-  await Promise.all(
-    targets().map(async (t) => {
+/** محادثات تيليجرام: TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID (أكثر من محادثة مفصولة بفاصلة) */
+function telegram() {
+  const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
+  const chats = (process.env.TELEGRAM_CHAT_ID ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+  return token && chats.length ? { token, chats } : null;
+}
+
+export function notifyChannels() {
+  return { whatsapp: targets().length, telegram: telegram()?.chats.length ?? 0 };
+}
+
+export type SendResult = { channel: string; to: string; ok: boolean; error?: string };
+
+/** إشعار فوري لصاحب المتجر على كل القنوات المفعّلة (واتساب + تيليجرام) */
+export async function sendOwner(text: string): Promise<SendResult[]> {
+  const jobs: Promise<SendResult>[] = [];
+  for (const t of targets()) {
+    jobs.push((async () => {
       const url = `https://api.callmebot.com/whatsapp.php?phone=${encodeURIComponent(t.phone)}&apikey=${encodeURIComponent(t.apikey)}&text=${encodeURIComponent(text)}`;
       try {
         const res = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
-        if (!res.ok) console.error('CallMeBot', res.status, (await res.text()).slice(0, 200));
-      } catch (e) {
+        const body = (await res.text()).slice(0, 300);
+        const ok = res.ok && !/error|invalid|not\s+valid|apikey/i.test(body.replace(/<[^>]+>/g, ' ').slice(0, 200)) || /queued|sent/i.test(body);
+        if (!ok) console.error('CallMeBot', res.status, body);
+        return { channel: 'واتساب', to: t.phone, ok, ...(ok ? {} : { error: `${res.status} ${body.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160)}` }) };
+      } catch (e: any) {
         console.error('CallMeBot', e);
+        return { channel: 'واتساب', to: t.phone, ok: false, error: String(e?.message ?? e) };
       }
-    }),
-  );
+    })());
+  }
+  const tg = telegram();
+  for (const chat of tg?.chats ?? []) {
+    jobs.push((async () => {
+      try {
+        const res = await fetch(`https://api.telegram.org/bot${tg!.token}/sendMessage`, {
+          method: 'POST', headers: { 'content-type': 'application/json' }, cache: 'no-store', signal: AbortSignal.timeout(15000),
+          body: JSON.stringify({ chat_id: chat, text: text.replace(/\*/g, ''), disable_web_page_preview: true }),
+        });
+        const j: any = await res.json().catch(() => ({}));
+        if (!j.ok) console.error('Telegram', res.status, j);
+        return { channel: 'تيليجرام', to: chat, ok: !!j.ok, ...(j.ok ? {} : { error: String(j.description ?? res.status) }) };
+      } catch (e: any) {
+        console.error('Telegram', e);
+        return { channel: 'تيليجرام', to: chat, ok: false, error: String(e?.message ?? e) };
+      }
+    })());
+  }
+  return Promise.all(jobs);
 }
 
 export async function notifyNewOrder(o: Order, siteUrl?: string) {
-  if (!targets().length) return;
+  if (!targets().length && !telegram()) return;
 
   const fee = o.shipping_fee ?? 0;
   const lines = [
