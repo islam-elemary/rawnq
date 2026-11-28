@@ -44,6 +44,7 @@ create table if not exists products (
   id uuid primary key default gen_random_uuid(),
   supplier text not null default 'shein',
   supplier_product_id text,
+  spu text,                           -- رقم الموديل المشترك بين ألوانه
   supplier_url text,
   title_ar text not null,
   title_src text,
@@ -75,7 +76,7 @@ create table if not exists orders (
 create table if not exists order_items (
   id bigserial primary key,
   order_id bigint not null references orders(id) on delete cascade,
-  product_id uuid references products(id),
+  product_id uuid references products(id) on delete set null,
   title text not null,
   color text,
   size text,
@@ -107,3 +108,5 @@ grant all privileges on all tables in schema public to service_role;
 grant all privileges on all sequences in schema public to service_role;
 alter default privileges in schema public grant all on tables to service_role;
 alter default privileges in schema public grant all on sequences to service_role;
+
+create index if not exists products_spu_idx on products (supplier, spu);

@@ -1,6 +1,7 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { getCategories, getSettings, listAllProducts, updateProduct, upsertSupplierProducts } from '@/lib/data';
+import { deleteProducts, getCategories, getSettings, listAllProducts, updateProduct, upsertSupplierProducts } from '@/lib/data';
+import { ConfirmDelete, SelectAll } from './BulkControls';
 import { priceProduct } from '@/lib/pricing';
 import type { SupplierProduct } from '@/lib/suppliers/types';
 import { requireAdmin } from '@/lib/admin';
@@ -38,10 +39,11 @@ async function importProducts(fd: FormData) {
     const [settings, cats, existing] = await Promise.all([getSettings(), getCategories(), onlyNew ? listAllProducts() : Promise.resolve([])]);
     const margin = (cats.find((c) => c.slug === category) ?? cats.find((c) => c.slug === 'default'))?.margin ?? 0.2;
     const have = new Set(existing.map((p) => p.supplier_product_id));
+    const haveSpu = new Set(existing.map((p) => p.spu).filter(Boolean));
     const salePrice = (p: SupplierProduct) => priceProduct(p.cost, margin, settings).price;
 
     const accept = (p: SupplierProduct) => {
-      if (onlyNew && have.has(p.supplier_product_id)) return false;
+      if (onlyNew && (have.has(p.supplier_product_id) || (p.spu && haveSpu.has(p.spu)))) return false;
       const price = salePrice(p);
       if (price < settings.min_sale_price) return false;
       if (minPrice != null && price < minPrice) return false;
@@ -93,6 +95,24 @@ async function translateExisting() {
     msg = `تمت ترجمة ${todo.length} منتج`;
   } catch (e: any) {
     msg = `خطأ: ${e?.message ?? 'غير معروف'}`;
+  }
+  revalidatePath('/', 'layout');
+  redirect(`/admin/products?m=${encodeURIComponent(msg)}`);
+}
+
+async function removeProducts(fd: FormData) {
+  'use server';
+  await requireAdmin();
+  const one = String(fd.get('one') ?? '');
+  const ids = one ? [one] : fd.getAll('ids').map(String).filter(Boolean);
+  let msg: string;
+  try {
+    const n = await deleteProducts(ids);
+    msg = `تم حذف ${n} منتج`;
+  } catch (e: any) {
+    msg = /foreign key/i.test(e?.message ?? '')
+      ? 'خطأ: منتج مرتبط بطلبات سابقة — شغّل ملف supabase/migration-002-spu-delete.sql في Supabase مرة واحدة ثم أعد المحاولة'
+      : `خطأ: ${e?.message ?? 'غير معروف'}`;
   }
   revalidatePath('/', 'layout');
   redirect(`/admin/products?m=${encodeURIComponent(msg)}`);
@@ -175,19 +195,24 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
       <section className="panel">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 12 }}>
           <h2 style={{ margin: 0 }}>كل المنتجات ({products.length})</h2>
-          <form action={translateExisting}>
-            <button className="btn btn-outline btn-sm">ترجمة الأسماء غير المعرّبة ({untranslated})</button>
-          </form>
+          <div className="row-form">
+            <form id="bulk-delete" action={removeProducts} />
+            <ConfirmDelete label="حذف المحدد" />
+            <form action={translateExisting}>
+              <button className="btn btn-outline btn-sm">ترجمة الأسماء غير المعرّبة ({untranslated})</button>
+            </form>
+          </div>
         </div>
         <div className="muted" style={{ fontSize: 13, marginBottom: 8 }}>
           متوسط صافي الربح للقطعة: <b style={{ color: '#1e6fa8' }}>{formatEGP(avgProfit)}</b> — الربح محسوب بعد كل التكاليف (الشحن، الجمارك، التغليف، المندوب، الاحتياطي).
         </div>
         <div className="table-wrap">
           <table>
-            <thead><tr><th></th><th>المنتج</th><th>الشراء</th><th>التكلفة الكلية</th><th>سعر البيع</th><th>صافي الربح</th><th>الحالة</th><th></th></tr></thead>
+            <thead><tr><th><SelectAll /></th><th></th><th>المنتج</th><th>الشراء</th><th>التكلفة الكلية</th><th>سعر البيع</th><th>صافي الربح</th><th>الحالة</th><th></th></tr></thead>
             <tbody>
               {products.map((p) => (
                 <tr key={p.id}>
+                  <td style={{ width: 28 }}><input type="checkbox" name="ids" value={p.id} form="bulk-delete" aria-label={`تحديد ${p.title_ar}`} /></td>
                   <td style={{ width: 56 }}><div style={{ width: 48 }}><ProductImage src={p.images[0]} alt="" /></div></td>
                   <td style={{ minWidth: 260 }} colSpan={1}>
                     <form action={saveProduct} id={`f-${p.id}`} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -216,7 +241,12 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
                       : !p.active ? <span className="status st-delivered">مخفي</span>
                       : <span className="status st-at_hub">في المتجر</span>}
                   </td>
-                  <td><button form={`f-${p.id}`} className="btn btn-outline btn-sm">حفظ</button></td>
+                  <td>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      <button form={`f-${p.id}`} className="btn btn-outline btn-sm">حفظ</button>
+                      <ConfirmDelete label="حذف" value={p.id} small />
+                    </div>
+                  </td>
                 </tr>
               ))}
             </tbody>

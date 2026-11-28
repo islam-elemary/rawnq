@@ -179,11 +179,23 @@ export async function upsertSupplierProducts(items: SupplierProduct[], category:
   for (const u of updates) {
     check(
       await sb().from('products')
-        .update({ cost: u.cost, in_stock: u.in_stock, images: u.images, sizes: u.sizes, ...(u.colors.some((c) => c.image) ? { colors: u.colors } : {}), updated_at: u.updated_at })
+        .update({ cost: u.cost, in_stock: u.in_stock, images: u.images, sizes: u.sizes, ...(u.spu ? { spu: u.spu } : {}), ...(u.colors.some((c) => c.image) ? { colors: u.colors } : {}), updated_at: u.updated_at })
         .eq('supplier', u.supplier).eq('supplier_product_id', u.supplier_product_id),
     );
   }
   return rows.length;
+}
+
+export async function deleteProducts(ids: string[]): Promise<number> {
+  if (!ids.length) return 0;
+  if (isDemo) {
+    const m = mem();
+    const before = m.products.length;
+    m.products = m.products.filter((p) => !ids.includes(p.id));
+    return before - m.products.length;
+  }
+  check(await sb().from('products').delete().in('id', ids));
+  return ids.length;
 }
 
 /* ------------------------------ الطلبات ------------------------------ */

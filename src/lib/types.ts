@@ -19,6 +19,7 @@ export type Product = {
   id: string;
   supplier: string;
   supplier_product_id: string | null;
+  spu?: string | null;
   supplier_url: string | null;
   title_ar: string;
   category: string;

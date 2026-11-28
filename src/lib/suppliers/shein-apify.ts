@@ -66,6 +66,7 @@ function normalize(r: any): SupplierProduct | null {
   return {
     supplier: 'shein',
     supplier_product_id: id,
+    spu: r.spu ? String(r.spu) : undefined,
     supplier_url: r.url ?? '',
     title_src: title,
     cost,
@@ -117,7 +118,15 @@ export const sheinApify: SupplierAdapter = {
       throw new Error(`رجعت ${listing.length} نتيجة لكن بصيغة غير متوقعة. الحقول: ${Object.keys(listing[0] ?? {}).slice(0, 15).join(', ')}`);
     }
     // 2) فلترة سريعة قبل التفاصيل — ندفع تكلفة التفاصيل للمنتجات المطابقة فقط
-    const matched = candidates.filter((p) => !accept || accept(p));
+    // نفس الموديل بألوان مختلفة = منتج واحد (الألوان الأخرى تظهر كعينات داخل الصفحة)
+    const seen = new Set<string>();
+    const unique = candidates.filter((p) => {
+      const key = p.spu || p.supplier_product_id;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+    const matched = unique.filter((p) => !accept || accept(p));
     const picked = matched.slice(0, filtering ? Math.min(matched.length, max * 2) : max);
     if (!picked.length) return { items: [], scanned: candidates.length, matched: 0 };
 
@@ -128,7 +137,7 @@ export const sheinApify: SupplierAdapter = {
     const full = picked
       .map((p) => {
         const d = byId.get(p.supplier_product_id);
-        return d ? { ...d, meta: { ...p.meta, ...Object.fromEntries(Object.entries(d.meta ?? {}).filter(([, v]) => v != null)) } } : p;
+        return d ? { ...d, spu: d.spu ?? p.spu, meta: { ...p.meta, ...Object.fromEntries(Object.entries(d.meta ?? {}).filter(([, v]) => v != null)) } } : p;
       })
       .filter((p) => !acceptDetailed || acceptDetailed(p))
       .slice(0, max);

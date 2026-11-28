@@ -4,6 +4,8 @@ import type { Color } from '../types.ts';
 export type SupplierProduct = {
   supplier: string;
   supplier_product_id: string;
+  /** رقم الموديل المشترك بين الألوان */
+  spu?: string;
   supplier_url: string;
   title_src: string;
   /** الاسم العربي بعد الترجمة (إن وُجد) */
