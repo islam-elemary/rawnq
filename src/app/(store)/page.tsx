@@ -2,8 +2,21 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { getCategories, listStoreProducts, ratingStats, statFor } from '@/lib/data';
 import { formatEGP } from '@/lib/pricing';
-import { ProductImage, SLOGAN_EN, Star, Stars, TAGLINE_AR } from '@/components/ui';
+import { ProductImage, Stars } from '@/components/ui';
 import { normalizeAr } from '@/lib/site';
+import HeroReel from '@/components/HeroReel';
+import type { PricedProduct } from '@/lib/types';
+
+/** صور البانر المتحرك: منتجات متوفرة متنوعة الأقسام (بالتناوب) */
+function heroPicks(all: PricedProduct[]) {
+  const by = new Map<string, PricedProduct[]>();
+  for (const p of all) if (p.in_stock && p.images[0]) by.set(p.category, [...(by.get(p.category) ?? []), p]);
+  const order = ['women', 'men', 'bags', 'kids', 'accessories', 'sale'].filter((c) => by.has(c)).concat([...by.keys()].filter((c) => !['women', 'men', 'bags', 'kids', 'accessories', 'sale'].includes(c)));
+  const out: { id: string; image: string; title: string }[] = [];
+  for (let i = 0; out.length < 10 && order.some((c) => (by.get(c)?.length ?? 0) > i); i++)
+    for (const c of order) { const p = by.get(c)?.[i]; if (p && out.length < 10) out.push({ id: p.id, image: p.images[0], title: p.title_ar }); }
+  return out;
+}
 
 export const dynamic = 'force-dynamic';
 
@@ -62,15 +75,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<SP>
       </div>
 
       {!c && !query && pg === 1 && (
-        <section className="hero">
-          <div style={{ position: 'absolute', left: -30, bottom: -40, opacity: 0.18 }}><Star size={170} /></div>
-          <div>
-            <h1 className="kufi">{TAGLINE_AR}</h1>
-            <div dir="ltr" style={{ letterSpacing: 2, fontSize: 13, color: '#d9b45a', margin: '4px 0 6px', textAlign: 'right' }}>{SLOGAN_EN}</div>
-            <p>رَوْنَق RAWNQ — متجر أزياء أونلاين في مصر: ملابس نسائية ورجالية وأطفال وشنط وإكسسوارات</p>
-          </div>
-          <Link href="/?c=women" className="btn btn-gold" style={{ alignSelf: 'flex-start' }}>تسوّق الآن</Link>
-        </section>
+        <HeroReel picks={heroPicks(all)} />
       )}
 
       <div className="trust">

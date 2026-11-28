@@ -193,3 +193,58 @@ td { padding: 10px; border-bottom: 1px solid #f1ecdf; vertical-align: top; }
 
 .cart-line > div { min-width: 0; overflow-wrap: anywhere; }
 .cart-line .pname { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* --- البانر المتحرك (فيديو متكرر) --- */
+.reel { position: relative; margin-top: 14px; border-radius: 18px; overflow: hidden; min-height: 400px; color: var(--ivory); background: var(--sea); isolation: isolate; display: flex; }
+@media (min-width: 800px) { .reel { min-height: 440px; } }
+.reel-stage { position: absolute; inset: 0; z-index: -1; }
+.reel-slide { position: absolute; inset: -4%; background-size: cover; background-position: center 20%; opacity: 0; animation: reel-ken 24s linear infinite; will-change: transform, opacity; }
+@keyframes reel-ken {
+  0% { opacity: 0; transform: scale(1.14) translate3d(2%, 1%, 0); }
+  3% { opacity: 1; }
+  16.5% { opacity: 1; }
+  20% { opacity: 0; transform: scale(1.02) translate3d(-2%, -1%, 0); }
+  100% { opacity: 0; transform: scale(1.02) translate3d(-2%, -1%, 0); }
+}
+.reel-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.reel-fallback { position: absolute; inset: 0; background: radial-gradient(120% 90% at 85% 20%, #2a86c4 0%, var(--wave) 35%, var(--sea) 80%); }
+.reel-shade { position: absolute; inset: 0; background:
+  linear-gradient(270deg, rgba(8, 37, 60, .92) 0%, rgba(11, 58, 91, .78) 38%, rgba(11, 58, 91, .25) 70%, rgba(11, 58, 91, .45) 100%),
+  linear-gradient(0deg, rgba(8, 37, 60, .7) 0%, transparent 40%); }
+.reel-light { position: absolute; top: -40%; bottom: -40%; width: 30%; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .13), transparent); transform: rotate(18deg); animation: reel-sweep 7s ease-in-out infinite; }
+@keyframes reel-sweep { 0% { left: -40%; } 60%, 100% { left: 120%; } }
+.reel-spark { position: absolute; bottom: -20px; color: var(--gold-light); opacity: 0; animation: reel-float 9s linear infinite; }
+@keyframes reel-float { 0% { transform: translateY(0) rotate(0); opacity: 0; } 15% { opacity: .55; } 85% { opacity: .35; } 100% { transform: translateY(-460px) rotate(160deg); opacity: 0; } }
+.reel-copy { position: relative; z-index: 1; display: flex; flex-direction: column; justify-content: center; gap: 12px; padding: 28px 26px 70px; max-width: 620px; }
+.reel-copy h1 { margin: 0; font-size: clamp(28px, 4.2vw, 44px); line-height: 1.25; text-shadow: 0 2px 18px rgba(0, 0, 0, .35); }
+.reel-word { display: inline-block; margin-inline-end: .28em; opacity: 0; transform: translateY(18px); animation: reel-in .7s cubic-bezier(.2, .7, .2, 1) forwards; }
+@keyframes reel-in { to { opacity: 1; transform: none; } }
+.reel-slogan { letter-spacing: .2em; font-size: 12px; white-space: nowrap; text-align: right; background: linear-gradient(90deg, #b8913a, #f3dc9b, #b8913a); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: reel-shine 4s linear infinite; }
+@keyframes reel-shine { to { background-position: -200% 0; } }
+.reel-copy p { margin: 0; color: #d9e7f2; font-size: 15px; max-width: 460px; }
+.reel-ghost { background: rgba(255, 255, 255, .1); color: var(--ivory); border: 1px solid rgba(255, 255, 255, .45); backdrop-filter: blur(4px); }
+.reel-ghost:hover { background: rgba(255, 255, 255, .2); }
+.reel-progress { display: flex; gap: 5px; max-width: 240px; margin-top: 6px; }
+.reel-progress i { flex: 1; height: 3px; border-radius: 3px; background: rgba(255, 255, 255, .28); overflow: hidden; }
+.reel-progress b { display: block; height: 100%; width: 0; background: var(--gold-light); animation: reel-bar 24s linear infinite; }
+@keyframes reel-bar { 0% { width: 0; } 16.6% { width: 100%; } 16.7%, 100% { width: 0; } }
+.reel-film { display: none; }
+@media (min-width: 800px) {
+  .reel-film { display: block; position: absolute; left: 28px; top: 0; bottom: 44px; width: 150px; overflow: hidden; z-index: 1;
+    mask-image: linear-gradient(180deg, transparent, #000 14%, #000 86%, transparent); -webkit-mask-image: linear-gradient(180deg, transparent, #000 14%, #000 86%, transparent); }
+  .reel-film-track { display: flex; flex-direction: column; gap: 12px; padding-top: 12px; animation: reel-roll 40s linear infinite; }
+  .reel-film:hover .reel-film-track { animation-play-state: paused; }
+  .reel-frame { display: block; aspect-ratio: 3 / 4; border-radius: 12px; overflow: hidden; border: 2px solid rgba(247, 244, 236, .85); box-shadow: 0 8px 24px rgba(0, 0, 0, .3); }
+  .reel-frame img { width: 100%; height: 100%; object-fit: cover; display: block; }
+}
+@keyframes reel-roll { to { transform: translateY(-50%); } }
+.reel-ticker { position: absolute; left: 0; right: 0; bottom: 0; height: 40px; background: rgba(8, 37, 60, .72); border-top: 1px solid rgba(217, 180, 90, .45); overflow: hidden; z-index: 1; display: flex; align-items: center; }
+.reel-ticker-track { display: flex; gap: 26px; white-space: nowrap; animation: reel-tick 38s linear infinite; padding-inline: 13px; }
+.reel-ticker span { font-size: 13px; letter-spacing: .18em; color: #e9dfc2; display: inline-flex; align-items: center; gap: 26px; }
+.reel-ticker em { font-style: normal; color: var(--gold-light); }
+@keyframes reel-tick { to { transform: translateX(-50%); } }
+@media (prefers-reduced-motion: reduce) {
+  .reel *, .reel *::before { animation: none !important; }
+  .reel-slide:first-child { opacity: 1; }
+  .reel-word { opacity: 1; transform: none; }
+}
