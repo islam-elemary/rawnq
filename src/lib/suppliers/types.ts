@@ -40,7 +40,7 @@ export type ImportQuery = {
   existingColors?: (spu: string) => number;
 };
 
-export type ImportResult = { items: SupplierProduct[]; scanned: number; matched: number };
+export type ImportResult = { items: SupplierProduct[]; scanned: number; matched: number; /** أسباب استبعاد منتجات بعينها */ notes?: string[] };
 
 /**
  * واجهة المورد: أي مورد جديد (غير SHEIN) يضاف بتنفيذ هذه الدوال فقط،

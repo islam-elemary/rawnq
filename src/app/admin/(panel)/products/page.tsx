@@ -63,7 +63,7 @@ async function importProducts(fd: FormData) {
 
     const r = await supplier.importFrom({ url, keyword, max, sort, accept, acceptDetailed, maxColors: 3, existingColors: (spu) => (onlyNew ? spuCount.get(spu) ?? 0 : 0) });
     if (!r.items.length) {
-      throw new Error(`فحصت ${r.scanned} منتج ولم يطابق الفلاتر أي منتج. وسّع نطاق السعر أو خفف الشروط`);
+      throw new Error(r.notes?.length ? `لم يُستورد شيء: ${r.notes.slice(0, 5).join(' — ')}` : `فحصت ${r.scanned} منتج ولم يطابق الفلاتر أي منتج. وسّع نطاق السعر أو خفف الشروط`);
     }
     const items = r.items;
     const tr = await translateItems(items.map((i) => ({ title: i.title_src, colors: i.colors.map((c) => c.name) })));
@@ -77,6 +77,7 @@ async function importProducts(fd: FormData) {
     if (supplier.id === 'temu') for (const it of items) if (!it.sizes.length && category !== 'accessories' && category !== 'bags') it.active = false;
     const n = await upsertSupplierProducts(items, category);
     msg = `فحصت ${r.scanned} منتج، طابق الفلاتر ${r.matched}، وتم استيراد ${n}${!translationEnabled() ? ' (بدون ترجمة: أضف ANTHROPIC_API_KEY)' : T.lastTranslateError ? ` — تعذرت الترجمة: ${T.lastTranslateError}` : ' مع الترجمة للعربية'}`;
+    if (r.notes?.length) msg += ` — لم يُستورد: ${r.notes.slice(0, 5).join(' — ')}`;
     const hidden = items.filter((i) => i.active === false).length;
     if (hidden) msg += ` — تنبيه: ${hidden} منتج من TEMU لم تُقرأ مقاساته فاستُورد «مخفيًا». افتح «فحص منتج TEMU» بأحد روابطه وأرسل صورة البيانات الخام، أو أضف المقاسات وفعّله يدويًا`;
   } catch (e: any) {
@@ -206,7 +207,10 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
           <div className="field"><label htmlFor="supplier">المورد</label>
             <select id="supplier" name="supplier" className="input">{Object.values(suppliers).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
           </div>
-          <div className="field"><label htmlFor="url">رابط القسم أو المنتج من المورد</label><input id="url" name="url" className="input" dir="ltr" placeholder="SHEIN: رابط قسم أو رقم مثل 12472 — TEMU: رابط قسم ‎-o3-‎ أو منتج ‎-g-‎" /></div>
+          <div className="field" style={{ gridColumn: '1 / -1' }}><label htmlFor="url">رابط القسم أو المنتجات من المورد</label>
+            <textarea id="url" name="url" className="input" dir="ltr" rows={3} style={{ fontSize: 13 }}
+              placeholder={'SHEIN: رابط قسم، أو رابط منتج ‎-p-رقم.html‎ — يمكنك لصق عدة روابط منتجات، كل رابط في سطر\nTEMU: رابط قسم ‎-o3-‎ أو منتج ‎-g-‎'} />
+          </div>
           
           <div className="field"><label htmlFor="category">يُضاف إلى قسم</label>
             <select id="category" name="category" className="input">{cats.map((c) => <option key={c.slug} value={c.slug}>{c.name_ar}</option>)}</select>

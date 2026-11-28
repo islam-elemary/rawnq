@@ -89,11 +89,49 @@ function normalize(r: any): SupplierProduct | null {
   };
 }
 
+/**
+ * استيراد منتجات بروابطها المباشرة. الرابط من أي نسخة (m.shein.com/ar-en ، ar.shein.com …)
+ * يُحوَّل إلى المتجر العربي مع رمز الدولة (مصر افتراضيًا) لتأتي الأسعار والتوفر الخاصة بمصر.
+ */
+async function importProducts(
+  ids: string[],
+  { max, accept, acceptDetailed, existingColors, maxColors = 3 }: Pick<Parameters<SupplierAdapter['importFrom']>[0], 'max' | 'accept' | 'acceptDetailed' | 'existingColors' | 'maxColors'>,
+): Promise<ImportResult> {
+  const country = process.env.SHEIN_COUNTRY || 'EG';
+  const list = ids.slice(0, Math.min(Math.max(max, 1), 50));
+  const urls = list.map((id) => `https://ar.shein.com/product-p-${id}.html`);
+  const rows = await runActor({ productUrls: urls, maxItems: urls.length, country });
+  const parsed = rows.map(normalize).filter((p): p is SupplierProduct => p !== null);
+  if (!parsed.length) {
+    throw new Error(rows.length
+      ? `رجعت ${rows.length} نتيجة بصيغة غير متوقعة. الحقول: ${Object.keys(rows[0] ?? {}).slice(0, 15).join(', ')}`
+      : `لم ترجع أداة السحب بيانات للمنتج (${list.join('، ')}). تأكد أن الرابط يحتوي على ‎-p-رقم.html‎ وأن المنتج متاح في مصر`);
+  }
+  const perSpu = new Map<string, number>();
+  const out: SupplierProduct[] = [];
+  const skipped: string[] = [];
+  for (const p of parsed) {
+    const key = p.spu || p.supplier_product_id;
+    const used = (existingColors?.(key) ?? 0) + (perSpu.get(key) ?? 0);
+    if (used >= maxColors) { skipped.push(`${p.supplier_product_id}: الموديل وصل للحد الأقصى ${maxColors} ألوان`); continue; }
+    if (!p.in_stock) { skipped.push(`${p.supplier_product_id}: غير متوفر`); continue; }
+    if (accept && !accept(p)) { skipped.push(`${p.supplier_product_id}: لا يطابق الفلاتر (السعر/الحد الأدنى/مستورد من قبل)`); continue; }
+    if (acceptDetailed && !acceptDetailed(p)) { skipped.push(`${p.supplier_product_id}: المقاسات المطلوبة غير متوفرة`); continue; }
+    perSpu.set(key, (perSpu.get(key) ?? 0) + 1);
+    out.push(p);
+  }
+  return { items: out, scanned: parsed.length, matched: out.length, ...(skipped.length ? { notes: skipped } : {}) };
+}
+
 export const sheinApify: SupplierAdapter = {
   id: 'shein',
   name: 'SHEIN',
   async importFrom({ url, keyword, max, sort, accept, acceptDetailed, maxColors = 3, existingColors }): Promise<ImportResult> {
-    if (!url) throw new Error('الصق رابط قسم من SHEIN');
+    if (!url) throw new Error('الصق رابط قسم أو منتج من SHEIN');
+    // روابط منتجات مباشرة (‎-p-رقم.html‎) — رابط أو أكثر، كل رابط في سطر
+    const productIds = [...new Set([...url.matchAll(/-p-(\d{5,})(?:-|\.html)|[?&]goods_id=(\d{5,})/g)].map((m) => m[1] ?? m[2]))];
+    if (productIds.length) return importProducts(productIds, { max, accept, acceptDetailed, existingColors, maxColors });
+    url = url.trim().split(/\s+/)[0];
     // رقم قسم مباشر (مثل 12472)
     const directId = /^\d+$/.test(url.trim()) ? url.trim() : null;
     if (directId) url = `https://ar.shein.com/?child_cat_id=${directId}`;
