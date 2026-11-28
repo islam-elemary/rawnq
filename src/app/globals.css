@@ -142,3 +142,7 @@ td { padding: 10px; border-bottom: 1px solid #f1ecdf; vertical-align: top; }
 .demo-banner { background: var(--gold-light); color: var(--sea); padding: 8px 14px; border-radius: 10px; font-size: 13px; font-weight: 500; }
 .login { min-height: 100vh; display: flex; align-items: center; justify-content: center; background: var(--sea); padding: 16px; }
 .login form { background: #fff; border-radius: 16px; padding: 28px; width: 100%; max-width: 380px; display: flex; flex-direction: column; gap: 16px; }
+
+.sale-badge { position: absolute; top: 8px; right: 8px; background: #c0262d; color: #fff; font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 10px; }
+.compare { color: #8a9aa8; font-weight: 400; font-size: .8em; margin-inline-start: 8px; }
+.offer-note { background: #fbe9e9; color: #8c2f17; font-size: 13px; font-weight: 600; padding: 6px 10px; border-radius: 8px; display: inline-block; }

@@ -1,7 +1,7 @@
 'use server';
 import { after } from 'next/server';
 import { headers } from 'next/headers';
-import { createOrder, getOrder } from '@/lib/data';
+import { createOrder, evaluateCoupon, getOrder } from '@/lib/data';
 import { notifyNewOrder } from '@/lib/notify';
 import type { NewOrderInput } from '@/lib/types';
 
@@ -20,4 +20,9 @@ export async function placeOrder(input: NewOrderInput): Promise<{ ok: true; id: 
   } catch (e: any) {
     return { ok: false, error: e?.message ?? 'حدث خطأ، حاول مرة أخرى' };
   }
+}
+
+/** التحقق من كوبون الخصم في السلة (الخادم يعيد التحقق عند إتمام الطلب) */
+export async function checkCoupon(code: string, subtotal: number) {
+  return evaluateCoupon(code, subtotal);
 }

@@ -8,7 +8,7 @@ import { colorHex } from '@/lib/colors';
 import { COLOR_EVENT } from './Gallery';
 import { formatEGP } from '@/lib/pricing';
 
-type Props = { product: { id: string; title: string; price: number; image?: string; colors: Color[]; sizes: string[]; inStock: boolean } };
+type Props = { product: { id: string; title: string; price: number; image?: string; colors: Color[]; sizes: string[]; inStock: boolean; discountPct?: number; discountUntil?: string | null; compareAt?: number } };
 
 export default function AddToCart({ product }: Props) {
   const { add } = useCart();
@@ -40,7 +40,16 @@ export default function AddToCart({ product }: Props) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <div>
-        <div className="price" style={{ fontSize: 26 }}>{formatEGP(price)}</div>
+        <div className="price" style={{ fontSize: 26 }}>
+          {formatEGP(price)}
+          {(sel?.compareAt ?? product.compareAt) ? <s className="compare">{formatEGP((sel?.compareAt ?? product.compareAt)!)}</s> : null}
+        </div>
+        {product.discountPct ? (
+          <div className="offer-note">
+            عرض خاص: خصم {Math.round(product.discountPct * 100)}%
+            {product.discountUntil ? ` حتى ${new Date(product.discountUntil).toLocaleDateString('ar-EG', { day: 'numeric', month: 'long' })}` : ''}
+          </div>
+        ) : null}
         {sel?.approx && (
           <div className="muted" style={{ fontSize: 12 }}>سعر هذا اللون قد يختلف قليلاً، وسنؤكده معك قبل تأكيد الطلب.</div>
         )}

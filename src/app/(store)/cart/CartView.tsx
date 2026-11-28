@@ -1,6 +1,6 @@
 'use client';
 import Link from 'next/link';
-import { useState, useTransition } from 'react';
+import { useEffect, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { useCart } from '@/components/cart';
 import { Icon, ProductImage } from '@/components/ui';
@@ -9,7 +9,7 @@ import {
   COD_DEPOSIT, COD_MAX, COD_MIN, FREE_SHIPPING_MIN, GOVERNORATES, MENOUFIA, OTHER_CITY, UNCLAIMED_DAYS,
   codEligibility, shippingQuote, type PaymentMethod, type ShippingZone,
 } from '@/lib/policy';
-import { placeOrder } from './actions';
+import { checkCoupon, placeOrder } from './actions';
 
 export default function CartView({ areas, zones, instapay }: { areas: string[]; zones: ShippingZone[]; instapay?: string }) {
   const cart = useCart();
@@ -19,6 +19,21 @@ export default function CartView({ areas, zones, instapay }: { areas: string[]; 
   const [gov, setGov] = useState('');
   const [city, setCity] = useState('');
   const [pay, setPay] = useState<PaymentMethod>('instapay');
+  const [couponInput, setCouponInput] = useState('');
+  const [coupon, setCoupon] = useState<{ code: string; discount: number; label: string } | null>(null);
+  const [couponMsg, setCouponMsg] = useState('');
+  const [checking, startCheck] = useTransition();
+
+  const goods = cart.total;
+  // إعادة التحقق من الكوبون إذا تغيّرت السلة
+  useEffect(() => {
+    if (!coupon) return;
+    checkCoupon(coupon.code, goods).then((r) => {
+      if (r.ok) setCoupon({ code: r.code, discount: r.discount, label: r.label });
+      else { setCoupon(null); setCouponMsg(r.error); }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [goods]);
 
   if (cart.lines.length === 0) {
     return (
@@ -29,7 +44,9 @@ export default function CartView({ areas, zones, instapay }: { areas: string[]; 
     );
   }
 
-  const subtotal = cart.total;
+  // الخصم يُعاد حسابه نسبيًا إذا تغيّرت السلة بعد تطبيق الكوبون
+  const couponDiscount = coupon ? Math.min(goods, coupon.discount) : 0;
+  const subtotal = goods - couponDiscount;
   const area = gov === MENOUFIA ? city : gov;
   const quote = shippingQuote(subtotal, gov, area, zones, areas);
   const free = quote.free;
@@ -51,6 +68,7 @@ export default function CartView({ areas, zones, instapay }: { areas: string[]; 
         governorate: gov,
         area,
         payment_method: method,
+        coupon: coupon?.code,
         address: String(fd.get('address') ?? ''),
         notes: String(fd.get('notes') ?? ''),
         items: cart.lines.map((l) => ({ product_id: l.product_id, color: l.color, size: l.size, qty: l.qty })),
@@ -81,7 +99,7 @@ export default function CartView({ areas, zones, instapay }: { areas: string[]; 
         ))}
 
         <div style={{ display: 'flex', justifyContent: 'space-between', padding: '16px 0 8px', fontSize: 18, fontWeight: 700 }}>
-          <span>إجمالي المنتجات</span><span style={{ color: '#0b3a5b' }}>{formatEGP(subtotal)}</span>
+          <span>إجمالي المنتجات</span><span style={{ color: '#0b3a5b' }}>{formatEGP(goods)}</span>
         </div>
 
         {/* عرض الشحن المجاني */}
@@ -148,6 +166,24 @@ export default function CartView({ areas, zones, instapay }: { areas: string[]; 
         <div className="field"><label htmlFor="address">العنوان بالتفصيل</label><textarea id="address" name="address" className="input" rows={2} required /></div>
         <div className="field"><label htmlFor="notes">ملاحظات (اختياري)</label><input id="notes" name="notes" className="input" /></div>
 
+        <div className="field">
+          <label htmlFor="coupon">كود الخصم (اختياري)</label>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <input id="coupon" className="input" dir="ltr" value={couponInput} onChange={(e) => setCouponInput(e.target.value.toUpperCase())} placeholder="RAWNQ10" style={{ flex: 1 }} />
+            {coupon ? (
+              <button type="button" className="btn btn-outline btn-sm" style={{ minHeight: 46 }} onClick={() => { setCoupon(null); setCouponMsg(''); }}>إلغاء</button>
+            ) : (
+              <button type="button" className="btn btn-outline btn-sm" style={{ minHeight: 46 }} disabled={checking || !couponInput.trim()}
+                onClick={() => startCheck(async () => {
+                  const r = await checkCoupon(couponInput, goods);
+                  if (r.ok) { setCoupon({ code: r.code, discount: r.discount, label: r.label }); setCouponMsg(`تم تطبيق ${r.label}`); }
+                  else { setCoupon(null); setCouponMsg(r.error); }
+                })}>{checking ? '...' : 'تطبيق'}</button>
+            )}
+          </div>
+          {couponMsg && <span style={{ fontSize: 13, color: coupon ? '#1e6fa8' : '#8c2f17' }}>{couponMsg}</span>}
+        </div>
+
         <fieldset style={{ border: 0, padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
           <legend style={{ fontWeight: 600, fontSize: 14, marginBottom: 6 }}>طريقة الدفع</legend>
           <label className="card" style={{ padding: 12, display: 'flex', gap: 10, alignItems: 'flex-start', opacity: cod.ok ? 1 : 0.55 }}>
@@ -171,7 +207,12 @@ export default function CartView({ areas, zones, instapay }: { areas: string[]; 
         </fieldset>
 
         <div className="info-box" style={{ background: '#e6f0f8', border: 0 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>المنتجات</span><span>{formatEGP(subtotal)}</span></div>
+          <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>المنتجات</span><span>{formatEGP(goods)}</span></div>
+          {coupon && (
+            <div style={{ display: 'flex', justifyContent: 'space-between', color: '#c0262d' }}>
+              <span>كوبون {coupon.code} ({coupon.label})</span><span>-{formatEGP(couponDiscount)}</span>
+            </div>
+          )}
           <div style={{ display: 'flex', justifyContent: 'space-between' }}>
             <span>التوصيل</span>
             <span>{!area ? 'اختر المحافظة' : free ? 'مجاناً' : formatEGP(fee)}</span>

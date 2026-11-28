@@ -1,6 +1,6 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { deleteProducts, getCategories, getSettings, listAllProducts, updateProduct, upsertSupplierProducts } from '@/lib/data';
+import { applySync, deleteProducts, getCategories, getProduct, getSettings, listAllProducts, updateProduct, upsertSupplierProducts } from '@/lib/data';
 import { ConfirmDelete, SelectAll } from './BulkControls';
 import { syncBatch } from '@/lib/sync';
 import { priceProduct } from '@/lib/pricing';
@@ -141,12 +141,41 @@ async function saveProduct(fd: FormData) {
   'use server';
   await requireAdmin();
   const id = String(fd.get('id'));
+  const pct = Math.min(90, Math.max(0, parseFloat(String(fd.get('discount') ?? '0')) || 0));
+  const until = String(fd.get('until') ?? '').trim();
+  try {
   await updateProduct(id, {
     title_ar: String(fd.get('title_ar') ?? '').trim() || undefined,
     category: String(fd.get('category') ?? '') || undefined,
     active: fd.get('active') === 'on',
+    ...(fd.has('discount') ? { discount_pct: pct / 100, discount_until: until ? new Date(`${until}T23:59:59+02:00`).toISOString() : null } : {}),
   });
+  } catch (e: any) {
+    const m = /column/i.test(e?.message ?? '') ? 'خطأ: شغّل ملف supabase/migration-005-offers.sql في Supabase أولاً لتفعيل الخصومات' : `خطأ: ${e?.message}`;
+    redirect(`/admin/products?m=${encodeURIComponent(m)}`);
+  }
   revalidatePath('/', 'layout');
+}
+
+async function syncOne(fd: FormData) {
+  'use server';
+  await requireAdmin();
+  const id = String(fd.get('id'));
+  let msg: string;
+  try {
+    const p = await getProduct(id);
+    if (!p?.supplier_url) throw new Error('لا يوجد رابط مورد لهذا المنتج');
+    const sup = getSupplier(p.supplier);
+    const r = (await sup.checkMany?.([p.supplier_url]))?.get(p.supplier_product_id ?? '');
+    if (!r) throw new Error('لم يرجع المورد بيانات هذا المنتج — جرّب لاحقًا أو افتح رابطه');
+    await applySync(id, { cost: r.cost, in_stock: r.in_stock, sizes: r.sizes, ...(r.images.length ? { images: r.images } : {}) });
+    const changed = Math.abs(r.cost - p.cost) > 0.009;
+    msg = `تم تحديث "${p.title_ar}": ${changed ? `السعر تغيّر من ${p.cost} إلى ${r.cost} ${p.currency}` : 'السعر لم يتغير'} — ${r.in_stock ? 'متوفر' : 'غير متوفر'}`;
+  } catch (e: any) {
+    msg = `خطأ: ${e?.message ?? 'غير معروف'}`;
+  }
+  revalidatePath('/', 'layout');
+  redirect(`/admin/products?m=${encodeURIComponent(msg)}`);
 }
 
 export default async function ProductsPage({ searchParams }: { searchParams: Promise<{ m?: string }> }) {
@@ -248,11 +277,24 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
                           <input type="checkbox" name="active" defaultChecked={p.active} /> معروض
                         </label>
                       </div>
+                      <div className="row-form" style={{ fontSize: 13 }}>
+                        <label style={{ display: 'flex', gap: 4, alignItems: 'center' }}>خصم
+                          <input name="discount" type="number" min="0" max="90" step="1" className="input" dir="ltr" style={{ width: 70, minHeight: 34, padding: '4px 8px' }}
+                            defaultValue={p.discount_pct ? Math.round(p.discount_pct * 100) : ''} placeholder="0" />%
+                        </label>
+                        <label style={{ display: 'flex', gap: 4, alignItems: 'center' }}>حتى
+                          <input name="until" type="date" className="input" style={{ width: 150, minHeight: 34, padding: '4px 8px' }}
+                            defaultValue={p.discount_until ? p.discount_until.slice(0, 10) : ''} />
+                        </label>
+                      </div>
                     </form>
                   </td>
                   <td dir="ltr" style={{ whiteSpace: 'nowrap' }}>{p.cost} {p.currency}</td>
                   <td style={{ whiteSpace: 'nowrap' }}>{formatEGP(p.unitCost)}</td>
-                  <td style={{ whiteSpace: 'nowrap' }}><b>{formatEGP(p.price)}</b></td>
+                  <td style={{ whiteSpace: 'nowrap' }}>
+                    <b>{formatEGP(p.price)}</b>
+                    {p.compareAt && <div><s className="compare" style={{ marginInlineStart: 0 }}>{formatEGP(p.compareAt)}</s> <span style={{ color: '#c0262d', fontSize: 12 }}>-{Math.round((p.discountPct ?? 0) * 100)}%</span></div>}
+                  </td>
                   <td style={{ whiteSpace: 'nowrap', color: p.price - p.unitCost >= 0 ? '#1e6fa8' : '#8c2f17' }}>
                     <b>{formatEGP(p.price - p.unitCost)}</b>
                     <div style={{ fontSize: 12 }}>{p.price > 0 ? Math.round(((p.price - p.unitCost) / p.price) * 100) : 0}%</div>
@@ -267,6 +309,10 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                       <button form={`f-${p.id}`} className="btn btn-outline btn-sm">حفظ</button>
                       <ConfirmDelete label="حذف" value={p.id} small />
+                      <form action={syncOne}>
+                        <input type="hidden" name="id" value={p.id} />
+                        <button className="btn btn-outline btn-sm" style={{ width: '100%' }} title="فحص سعر وتوفر هذا المنتج من المورد (≈ سنت واحد)">تحديث</button>
+                      </form>
                     </div>
                   </td>
                 </tr>

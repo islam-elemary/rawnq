@@ -2,7 +2,7 @@ import 'server-only';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { priceProduct, isSellable } from './pricing.ts';
 import type {
-  Category, NewOrderInput, Order, OrderStatus, PricedProduct, Product, Settings,
+  Category, Coupon, NewOrderInput, Order, OrderStatus, PricedProduct, Product, Settings,
 } from './types.ts';
 import type { SupplierProduct } from './suppliers/types.ts';
 import { COD_DEPOSIT, DEFAULT_ZONES, GOVERNORATES, PAYMENT_LABELS, codEligibility, freeShipping, shippingQuote, type ShippingZone } from './policy.ts';
@@ -102,13 +102,68 @@ export async function updateSettings(patch: Partial<Settings>) {
 export async function getCategories(): Promise<Category[]> {
   if (isDemo) return [...mem().categories].sort((a, b) => a.sort - b.sort);
   const d = check(await sb().from('categories').select('*').order('sort'));
-  return (d as any[]).map((c) => ({ ...c, margin: +c.margin }));
+  return (d as any[]).map((c) => ({ ...c, margin: +c.margin, discount_pct: c.discount_pct == null ? 0 : +c.discount_pct }));
 }
 
 export async function updateMargin(slug: string, margin: number) {
   if (!(margin >= 0 && margin < 0.9)) throw new Error('هامش غير صالح');
   if (isDemo) { const c = mem().categories.find((x) => x.slug === slug); if (c) c.margin = margin; return; }
   check(await sb().from('categories').update({ margin }).eq('slug', slug));
+}
+
+export async function updateCategoryDiscount(slug: string, pct: number, until: string | null) {
+  if (!(pct >= 0 && pct < 0.95)) throw new Error('نسبة خصم غير صالحة');
+  if (isDemo) { const c = mem().categories.find((x) => x.slug === slug); if (c) Object.assign(c, { discount_pct: pct, discount_until: until }); return; }
+  check(await sb().from('categories').update({ discount_pct: pct, discount_until: until }).eq('slug', slug));
+}
+
+/* ------------------------------ كوبونات الخصم ------------------------------ */
+
+let memCoupons: Coupon[] = [];
+
+export async function listCoupons(): Promise<Coupon[]> {
+  if (isDemo) return memCoupons;
+  const r = await sb().from('coupons').select('*').order('created_at', { ascending: false });
+  if (r.error) return []; // قبل تشغيل migration-005
+  return (r.data as any[]).map((c) => ({ ...c, value: +c.value, min_order: +c.min_order }));
+}
+
+export async function saveCoupon(c: Omit<Coupon, 'uses'>) {
+  const code = c.code.trim().toUpperCase().replace(/\s+/g, '');
+  if (!/^[A-Z0-9_-]{3,20}$/.test(code)) throw new Error('الكود من 3 إلى 20 حرفًا إنجليزيًا أو رقمًا');
+  if (!(c.value > 0) || (c.kind === 'percent' && c.value >= 90)) throw new Error('قيمة خصم غير صالحة');
+  const row = { ...c, code };
+  if (isDemo) { memCoupons = [{ ...row, uses: 0 }, ...memCoupons.filter((x) => x.code !== code)]; return; }
+  check(await sb().from('coupons').upsert(row));
+}
+
+export async function setCouponActive(code: string, active: boolean) {
+  if (isDemo) { const c = memCoupons.find((x) => x.code === code); if (c) c.active = active; return; }
+  check(await sb().from('coupons').update({ active }).eq('code', code));
+}
+
+export async function deleteCoupon(code: string) {
+  if (isDemo) { memCoupons = memCoupons.filter((x) => x.code !== code); return; }
+  check(await sb().from('coupons').delete().eq('code', code));
+}
+
+/** التحقق من كوبون وحساب قيمة الخصم على إجمالي المنتجات */
+export async function evaluateCoupon(code: string | undefined, subtotal: number): Promise<{ ok: true; code: string; discount: number; label: string } | { ok: false; error: string }> {
+  const c0 = (code ?? '').trim().toUpperCase();
+  if (!c0) return { ok: false, error: 'اكتب كود الخصم' };
+  const c = (await listCoupons()).find((x) => x.code === c0);
+  if (!c || !c.active) return { ok: false, error: 'كود الخصم غير صحيح' };
+  if (c.expires_at && new Date(c.expires_at).getTime() < Date.now()) return { ok: false, error: 'انتهت صلاحية كود الخصم' };
+  if (c.max_uses != null && c.uses >= c.max_uses) return { ok: false, error: 'تم استخدام كود الخصم بالكامل' };
+  if (subtotal < c.min_order) return { ok: false, error: `كود الخصم يتطلب طلبًا بقيمة ${Math.round(c.min_order)} ج.م على الأقل` };
+  const discount = Math.min(subtotal, Math.round(c.kind === 'percent' ? subtotal * (c.value / 100) : c.value));
+  return { ok: true, code: c.code, discount, label: c.kind === 'percent' ? `خصم ${c.value}%` : `خصم ${Math.round(c.value)} ج.م` };
+}
+
+async function useCoupon(code: string) {
+  if (isDemo) { const c = memCoupons.find((x) => x.code === code); if (c) c.uses++; return; }
+  const c = (await listCoupons()).find((x) => x.code === code);
+  if (c) await sb().from('coupons').update({ uses: c.uses + 1 }).eq('code', code);
 }
 
 export async function getAreas(): Promise<string[]> {
@@ -137,7 +192,7 @@ export async function updateZoneFee(slug: string, fee: number) {
 /* ------------------------------ المنتجات ------------------------------ */
 
 function rowToProduct(r: any): Product {
-  return { ...r, cost: +r.cost, colors: r.colors ?? [], sizes: r.sizes ?? [], images: r.images ?? [] };
+  return { ...r, cost: +r.cost, discount_pct: r.discount_pct == null ? 0 : +r.discount_pct, colors: r.colors ?? [], sizes: r.sizes ?? [], images: r.images ?? [] };
 }
 
 async function rawProducts(opts: { onlyActive?: boolean } = {}): Promise<Product[]> {
@@ -147,18 +202,43 @@ async function rawProducts(opts: { onlyActive?: boolean } = {}): Promise<Product
   return (check(await q) as any[]).map(rowToProduct);
 }
 
+/** خصم فعّال إن كان أكبر من صفر ولم ينتهِ تاريخه */
+export function activeDiscount(pct?: number | null, until?: string | null): number {
+  const d = Number(pct) || 0;
+  if (d <= 0 || d >= 0.95) return 0;
+  if (until && new Date(until).getTime() < Date.now()) return 0;
+  return d;
+}
+
+/** سعر بعد الخصم مقرّب لأسفل لأقرب رقم ينتهي بـ 9 (مثل 899) */
+const discounted = (price: number, d: number) => {
+  if (!d) return price;
+  const x = price * (1 - d);
+  const f = Math.floor((x + 1) / 10) * 10 - 1;
+  return f >= 9 ? f : Math.max(1, Math.round(x));
+};
+
 export function applyPricing(products: Product[], cats: Category[], s: Settings): PricedProduct[] {
   const byslug = new Map(cats.map((c) => [c.slug, c]));
   const def = byslug.get('default');
   return products.map((p) => {
     const c = byslug.get(p.category) ?? def!;
     const r = priceProduct(p.cost, c.margin, s);
+    // خصم المنتج له الأولوية، ثم خصم القسم
+    const pd = activeDiscount(p.discount_pct, p.discount_until);
+    const cd = activeDiscount(c.discount_pct, c.discount_until);
+    const d = pd || cd;
+    const until = pd ? p.discount_until : cd ? c.discount_until : null;
     const colors = p.colors.map((col) => {
       if (!col.cost) return col;
       const cr = priceProduct(col.cost, c.margin, s);
-      return { ...col, price: cr.price, unitCost: cr.totalCost };
+      return { ...col, price: discounted(cr.price, d), unitCost: cr.totalCost, ...(d ? { compareAt: cr.price } : {}) };
     });
-    return { ...p, colors, price: r.price, unitCost: r.totalCost, categoryName: c.name_ar };
+    const price = discounted(r.price, d);
+    return {
+      ...p, colors, price, unitCost: r.totalCost, categoryName: c.name_ar,
+      ...(d ? { compareAt: r.price, discountPct: d, discountUntil: until ?? null } : {}),
+    };
   });
 }
 
@@ -169,6 +249,12 @@ export async function listStoreProducts(category?: string): Promise<PricedProduc
     .filter((p) => isSellable(p.price, s))
     .filter((p) => !category || p.category === category)
     .sort((a, b) => Number(b.in_stock) - Number(a.in_stock)); // المتوفر أولاً، وغير المتوفر يظهر بعلامة
+}
+
+export async function getProduct(id: string): Promise<Product | null> {
+  if (isDemo) return mem().products.find((p) => p.id === id) ?? null;
+  const r = await sb().from('products').select('*').eq('id', id).maybeSingle();
+  return r.data ? rowToProduct(r.data) : null;
 }
 
 /** أقدم المنتجات تحديثًا (للتحديث الدوري على دفعات) */
@@ -196,7 +282,7 @@ export async function getStoreProduct(id: string): Promise<PricedProduct | null>
   return all.find((p) => p.id === id) ?? null;
 }
 
-export async function updateProduct(id: string, patch: Partial<Pick<Product, 'title_ar' | 'category' | 'active' | 'colors'>>) {
+export async function updateProduct(id: string, patch: Partial<Pick<Product, 'title_ar' | 'category' | 'active' | 'colors' | 'discount_pct' | 'discount_until'>>) {
   if (isDemo) { const p = mem().products.find((x) => x.id === id); if (p) Object.assign(p, patch); return; }
   check(await sb().from('products').update({ ...patch, updated_at: new Date().toISOString() }).eq('id', id));
 }
@@ -269,8 +355,18 @@ export async function createOrder(input: NewOrderInput): Promise<number> {
       unit_price: col?.price ?? p.price, unit_cost: col?.unitCost ?? p.unitCost, supplier_url: col?.url || p.supplier_url,
     };
   });
-  const total = items.reduce((a, i) => a + i.unit_price * i.qty, 0);
+  const goods = items.reduce((a, i) => a + i.unit_price * i.qty, 0);
   const total_cost = items.reduce((a, i) => a + i.unit_cost * i.qty, 0);
+  // كوبون الخصم يُطبَّق على المنتجات؛ والإجمالي بعد الخصم هو أساس شروط الدفع والشحن المجاني
+  let couponDiscount = 0;
+  let couponCode: string | null = null;
+  if (input.coupon?.trim()) {
+    const cv = await evaluateCoupon(input.coupon, goods);
+    if (!cv.ok) throw new Error(cv.error);
+    couponDiscount = cv.discount;
+    couponCode = cv.code;
+  }
+  const total = goods - couponDiscount;
   if (input.payment_method === 'cod') {
     const el = codEligibility(total, input.area, await getAreas());
     if (!el.ok) throw new Error(`الدفع عند الاستلام غير متاح لهذا الطلب: ${el.reason}`);
@@ -283,6 +379,8 @@ export async function createOrder(input: NewOrderInput): Promise<number> {
     deposit: input.payment_method === 'cod' ? Math.ceil(grand * COD_DEPOSIT) : grand,
     free_shipping: freeShipping(total),
     shipping_fee: ship.fee,
+    discount: couponDiscount,
+    coupon_code: couponCode,
   };
   const area = input.governorate === input.area ? input.area : `${input.governorate} — ${input.area}`;
   const base = { customer_name: name, phone, area, address: input.address.trim(), notes: input.notes?.trim() || null, total, total_cost };
@@ -291,17 +389,19 @@ export async function createOrder(input: NewOrderInput): Promise<number> {
     const m = mem();
     const id = m.nextOrderId++;
     m.orders.unshift({ id, ...base, ...extra, status: 'pending_confirmation', created_at: new Date().toISOString(), items });
+    if (couponCode) await useCoupon(couponCode);
     return id;
   }
   // الأعمدة الجديدة تحتاج migration-003؛ إن لم تُشغَّل بعد نحفظ البيانات في الملاحظات بدلها
   let r = await sb().from('orders').insert({ ...base, ...extra }).select('id').single();
   if (r.error && /column/i.test(r.error.message)) {
-    const note = `[${PAYMENT_LABELS[extra.payment_method]} — مقدّم ${extra.deposit} ج.م — ${extra.free_shipping ? 'شحن مجاني' : `توصيل ${extra.shipping_fee} ج.م`}]`;
+    const note = `[${PAYMENT_LABELS[extra.payment_method]} — مقدّم ${extra.deposit} ج.م — ${extra.free_shipping ? 'شحن مجاني' : `توصيل ${extra.shipping_fee} ج.م`}${couponCode ? ` — كوبون ${couponCode} (-${couponDiscount} ج.م)` : ''}]`;
     r = await sb().from('orders').insert({ ...base, notes: [note, base.notes].filter(Boolean).join(' ') }).select('id').single();
   }
   const o = check(r) as any;
   check(await sb().from('order_items').insert(items.map((i) => ({ ...i, order_id: o.id }))));
   check(await sb().from('order_events').insert({ order_id: o.id, status: 'pending_confirmation' }));
+  if (couponCode) await useCoupon(couponCode);
   return o.id;
 }
 

@@ -10,7 +10,22 @@ export type Settings = {
   price_alert_pct: number;
 };
 
-export type Category = { slug: string; name_ar: string; margin: number; sort: number };
+export type Category = {
+  slug: string; name_ar: string; margin: number; sort: number;
+  /** خصم عام على القسم (0.2 = 20%) حتى تاريخ اختياري */
+  discount_pct?: number | null; discount_until?: string | null;
+};
+
+export type Coupon = {
+  code: string;
+  kind: 'percent' | 'fixed';
+  value: number; // نسبة (20 = 20%) أو مبلغ بالجنيه
+  min_order: number;
+  expires_at: string | null;
+  max_uses: number | null;
+  uses: number;
+  active: boolean;
+};
 
 /**
  * لون المنتج. عند توفر بيانات اللون من المورد يكون له سعره وصوره ومقاساته ورابطه.
@@ -30,6 +45,7 @@ export type Color = {
   /** سعر البيع المحسوب (لا يُحفظ) */
   price?: number;
   unitCost?: number;
+  compareAt?: number;
 };
 
 export type Product = {
@@ -47,9 +63,19 @@ export type Product = {
   sizes: string[];
   in_stock: boolean;
   active: boolean;
+  discount_pct?: number | null;
+  discount_until?: string | null;
 };
 
-export type PricedProduct = Product & { price: number; unitCost: number; categoryName: string };
+export type PricedProduct = Product & {
+  price: number; // السعر الفعلي بعد خصم المتجر (إن وجد)
+  unitCost: number;
+  categoryName: string;
+  /** السعر قبل الخصم — يُعرض مشطوبًا */
+  compareAt?: number;
+  discountPct?: number;
+  discountUntil?: string | null;
+};
 
 export type OrderStatus =
   | 'pending_confirmation'
@@ -117,6 +143,8 @@ export type Order = {
   deposit?: number | null;
   free_shipping?: boolean | null;
   shipping_fee?: number | null;
+  discount?: number | null;
+  coupon_code?: string | null;
 };
 
 export type NewOrderInput = {
@@ -129,4 +157,5 @@ export type NewOrderInput = {
   address: string;
   notes?: string;
   items: { product_id: string; color?: string; size?: string; qty: number }[];
+  coupon?: string;
 };

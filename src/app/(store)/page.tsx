@@ -7,7 +7,9 @@ export const dynamic = 'force-dynamic';
 
 export default async function Home({ searchParams }: { searchParams: Promise<{ c?: string; q?: string }> }) {
   const { c, q } = await searchParams;
-  const [cats, all] = await Promise.all([getCategories(), listStoreProducts(c)]);
+  const [cats, all0] = await Promise.all([getCategories(), listStoreProducts(c === 'offers' ? undefined : c)]);
+  const all = c === 'offers' ? all0.filter((p) => p.compareAt) : all0;
+  const hasOffers = c === 'offers' || all0.some((p) => p.compareAt);
   const query = q?.trim();
   const products = query ? all.filter((p) => p.title_ar.includes(query)) : all;
   const visibleCats = cats.filter((x) => x.slug !== 'default');
@@ -16,6 +18,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ c
     <>
       <div className="chips" id="categories">
         <Link href="/" className={`chip ${!c ? 'on' : ''}`}>الكل</Link>
+        {hasOffers && <Link href="/?c=offers" className={`chip ${c === 'offers' ? 'on' : ''}`} style={c === 'offers' ? undefined : { color: '#8c2f17', borderColor: '#e3b5a8' }}>العروض</Link>}
         {visibleCats.map((x) => (
           <Link key={x.slug} href={`/?c=${x.slug}`} className={`chip ${c === x.slug ? 'on' : ''}`}>{x.name_ar}</Link>
         ))}
@@ -35,7 +38,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ c
 
       <div className="section-title">
         <h2 className="kufi">
-          {query ? `نتائج البحث: ${query}` : c ? cats.find((x) => x.slug === c)?.name_ar ?? 'المنتجات' : 'وصل حديثًا'}
+          {query ? `نتائج البحث: ${query}` : c === 'offers' ? 'العروض والتخفيضات' : c ? cats.find((x) => x.slug === c)?.name_ar ?? 'المنتجات' : 'وصل حديثًا'}
         </h2>
         <span className="muted" style={{ fontSize: 13 }}>{products.length} منتج</span>
       </div>
@@ -49,9 +52,13 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ c
               <div style={{ position: 'relative' }}>
                 <ProductImage src={p.images[0]} alt={p.title_ar} />
                 {!p.in_stock && <div className="oos"><span>غير متوفر</span></div>}
+                {p.in_stock && p.discountPct && <span className="sale-badge">-{Math.round(p.discountPct * 100)}%</span>}
               </div>
               <div className="pname">{p.title_ar}</div>
-              <div className="price">{formatEGP(p.price)}</div>
+              <div className="price">
+                {formatEGP(p.price)}
+                {p.compareAt && <s className="compare">{formatEGP(p.compareAt)}</s>}
+              </div>
             </Link>
           ))}
         </div>

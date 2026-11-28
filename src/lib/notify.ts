@@ -27,6 +27,7 @@ export async function notifyNewOrder(o: Order, siteUrl?: string) {
     '',
     ...o.items.map((i) => `• ${i.qty}× ${i.title}${[i.color, i.size].filter(Boolean).length ? ` (${[i.color, i.size].filter(Boolean).join(' · ')})` : ''} — ${formatEGP(i.unit_price)}`),
     '',
+    o.coupon_code ? `🏷️ كوبون ${o.coupon_code}: -${formatEGP(o.discount ?? 0)}` : '',
     `المنتجات: ${formatEGP(o.total)}`,
     `التوصيل: ${o.free_shipping ? 'مجاني' : formatEGP(fee)}`,
     `*الإجمالي: ${formatEGP(o.total + fee)}*`,

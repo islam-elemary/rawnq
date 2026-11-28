@@ -67,6 +67,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                           <div style={{ fontSize: 12, marginTop: 4 }}>
                             <span className="status st-confirmed">{PAYMENT_LABELS[o.payment_method]}</span>{' '}
                             مقدّم مطلوب: <b>{formatEGP(o.deposit ?? 0)}</b>
+                            {o.coupon_code ? <> — كوبون <b dir="ltr">{o.coupon_code}</b> (-{formatEGP(o.discount ?? 0)})</> : null}
                             {o.free_shipping ? <> — <b style={{ color: '#1e6fa8' }}>شحن مجاني (على رونق)</b></> : <> — توصيل <b>{formatEGP(o.shipping_fee ?? 0)}</b> (الإجمالي {formatEGP(o.total + (o.shipping_fee ?? 0))})</>}
                           </div>
                         )}
