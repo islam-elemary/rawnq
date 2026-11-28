@@ -151,7 +151,7 @@ export async function getStoreProduct(id: string): Promise<PricedProduct | null>
   return all.find((p) => p.id === id) ?? null;
 }
 
-export async function updateProduct(id: string, patch: Partial<Pick<Product, 'title_ar' | 'category' | 'active'>>) {
+export async function updateProduct(id: string, patch: Partial<Pick<Product, 'title_ar' | 'category' | 'active' | 'colors'>>) {
   if (isDemo) { const p = mem().products.find((x) => x.id === id); if (p) Object.assign(p, patch); return; }
   check(await sb().from('products').update({ ...patch, updated_at: new Date().toISOString() }).eq('id', id));
 }
@@ -162,12 +162,12 @@ export async function upsertSupplierProducts(items: SupplierProduct[], category:
     const m = mem();
     for (const it of items) {
       const ex = m.products.find((p) => p.supplier === it.supplier && p.supplier_product_id === it.supplier_product_id);
-      if (ex) Object.assign(ex, { cost: it.cost, in_stock: it.in_stock, images: it.images, colors: it.colors, sizes: it.sizes });
-      else m.products.unshift({ id: crypto.randomUUID(), title_ar: it.title_src, category, active: true, ...it });
+      if (ex) Object.assign(ex, { cost: it.cost, in_stock: it.in_stock, images: it.images, sizes: it.sizes });
+      else { const { title_ar, ...rest } = it; m.products.unshift({ id: crypto.randomUUID(), title_ar: title_ar ?? it.title_src, category, active: true, ...rest }); }
     }
     return items.length;
   }
-  const rows = items.map((it) => ({ ...it, title_ar: it.title_src, category, updated_at: new Date().toISOString() }));
+  const rows = items.map((it) => ({ ...it, title_ar: it.title_ar ?? it.title_src, category, updated_at: new Date().toISOString() }));
   // لا نستبدل العنوان العربي أو القسم لمنتج موجود
   const existing = check(
     await sb().from('products').select('supplier_product_id').in('supplier_product_id', rows.map((r) => r.supplier_product_id)),
@@ -179,7 +179,7 @@ export async function upsertSupplierProducts(items: SupplierProduct[], category:
   for (const u of updates) {
     check(
       await sb().from('products')
-        .update({ cost: u.cost, in_stock: u.in_stock, images: u.images, colors: u.colors, sizes: u.sizes, updated_at: u.updated_at })
+        .update({ cost: u.cost, in_stock: u.in_stock, images: u.images, sizes: u.sizes, updated_at: u.updated_at })
         .eq('supplier', u.supplier).eq('supplier_product_id', u.supplier_product_id),
     );
   }

@@ -5,6 +5,7 @@ import { requireAdmin } from '@/lib/admin';
 import { formatEGP } from '@/lib/pricing';
 import { getSupplier, suppliers } from '@/lib/suppliers';
 import { ProductImage } from '@/components/ui';
+import { hasArabic, needsTranslation, translateItems, translationEnabled } from '@/lib/translate';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
@@ -21,8 +22,36 @@ async function importProducts(fd: FormData) {
   try {
     if (!url && !keyword) throw new Error('اكتب رابط قسم أو كلمة بحث');
     const items = await supplier.importFrom({ url, keyword, max });
+    const tr = await translateItems(items.map((i) => ({ title: i.title_src, colors: i.colors.map((c) => c.name) })));
+    items.forEach((it, i) => {
+      it.title_ar = tr[i].title;
+      it.colors = it.colors.map((c, j) => ({ ...c, name: tr[i].colors[j] ?? c.name }));
+    });
     const n = await upsertSupplierProducts(items, category);
-    msg = `تم استيراد/تحديث ${n} منتج`;
+    msg = `تم استيراد/تحديث ${n} منتج${translationEnabled() ? ' مع الترجمة للعربية' : ' (بدون ترجمة: أضف ANTHROPIC_API_KEY)'}`;
+  } catch (e: any) {
+    msg = `خطأ: ${e?.message ?? 'غير معروف'}`;
+  }
+  revalidatePath('/', 'layout');
+  redirect(`/admin/products?m=${encodeURIComponent(msg)}`);
+}
+
+async function translateExisting() {
+  'use server';
+  await requireAdmin();
+  let msg: string;
+  try {
+    if (!translationEnabled()) throw new Error('أضف ANTHROPIC_API_KEY في Vercel أولًا');
+    const todo = (await listAllProducts()).filter((p) => needsTranslation(p.title_ar, p.colors)).slice(0, 100);
+    const tr = await translateItems(todo.map((p) => ({ title: p.title_ar, colors: p.colors.map((c) => c.name) })));
+    for (let i = 0; i < todo.length; i++) {
+      await updateProduct(todo[i].id, {
+        // اسم عدّلته يدويًا بالعربية يبقى كما هو — تُترجم الألوان فقط
+        title_ar: hasArabic(todo[i].title_ar) ? todo[i].title_ar : tr[i].title,
+        colors: todo[i].colors.map((c, j) => ({ ...c, name: tr[i].colors[j] ?? c.name })),
+      });
+    }
+    msg = `تمت ترجمة ${todo.length} منتج`;
   } catch (e: any) {
     msg = `خطأ: ${e?.message ?? 'غير معروف'}`;
   }
@@ -45,6 +74,9 @@ async function saveProduct(fd: FormData) {
 export default async function ProductsPage({ searchParams }: { searchParams: Promise<{ m?: string }> }) {
   const { m } = await searchParams;
   const [products, cats] = await Promise.all([listAllProducts(), getCategories()]);
+  const untranslated = products.filter((p) => needsTranslation(p.title_ar, p.colors)).length;
+  const live = products.filter((p) => p.active && p.in_stock && p.sellable);
+  const avgProfit = live.length ? live.reduce((a, p) => a + (p.price - p.unitCost), 0) / live.length : 0;
 
   return (
     <>
@@ -69,10 +101,18 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
       </form>
 
       <section className="panel">
-        <h2>كل المنتجات ({products.length})</h2>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 12 }}>
+          <h2 style={{ margin: 0 }}>كل المنتجات ({products.length})</h2>
+          <form action={translateExisting}>
+            <button className="btn btn-outline btn-sm">ترجمة الأسماء غير المعرّبة ({untranslated})</button>
+          </form>
+        </div>
+        <div className="muted" style={{ fontSize: 13, marginBottom: 8 }}>
+          متوسط صافي الربح للقطعة: <b style={{ color: '#1e6fa8' }}>{formatEGP(avgProfit)}</b> — الربح محسوب بعد كل التكاليف (الشحن، الجمارك، التغليف، المندوب، الاحتياطي).
+        </div>
         <div className="table-wrap">
           <table>
-            <thead><tr><th></th><th>المنتج</th><th>الشراء</th><th>التكلفة الكلية</th><th>سعر البيع</th><th>الحالة</th><th></th></tr></thead>
+            <thead><tr><th></th><th>المنتج</th><th>الشراء</th><th>التكلفة الكلية</th><th>سعر البيع</th><th>صافي الربح</th><th>الحالة</th><th></th></tr></thead>
             <tbody>
               {products.map((p) => (
                 <tr key={p.id}>
@@ -94,6 +134,10 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
                   <td dir="ltr" style={{ whiteSpace: 'nowrap' }}>{p.cost} {p.currency}</td>
                   <td style={{ whiteSpace: 'nowrap' }}>{formatEGP(p.unitCost)}</td>
                   <td style={{ whiteSpace: 'nowrap' }}><b>{formatEGP(p.price)}</b></td>
+                  <td style={{ whiteSpace: 'nowrap', color: p.price - p.unitCost >= 0 ? '#1e6fa8' : '#8c2f17' }}>
+                    <b>{formatEGP(p.price - p.unitCost)}</b>
+                    <div style={{ fontSize: 12 }}>{p.price > 0 ? Math.round(((p.price - p.unitCost) / p.price) * 100) : 0}%</div>
+                  </td>
                   <td>
                     {!p.in_stock ? <span className="status st-refused">نفد</span>
                       : !p.sellable ? <span className="status st-pending_confirmation">أقل من الحد الأدنى</span>

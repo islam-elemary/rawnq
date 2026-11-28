@@ -6,6 +6,8 @@ export type SupplierProduct = {
   supplier_product_id: string;
   supplier_url: string;
   title_src: string;
+  /** الاسم العربي بعد الترجمة (إن وُجد) */
+  title_ar?: string;
   cost: number;
   currency: string;
   images: string[];
