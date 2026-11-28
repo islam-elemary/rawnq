@@ -14,7 +14,23 @@ export type SupplierProduct = {
   colors: Color[];
   sizes: string[];
   in_stock: boolean;
+  /** بيانات للفلترة فقط — لا تُحفظ في قاعدة البيانات */
+  meta?: { rating?: number; reviews?: number; discount?: number };
 };
+
+export type ImportQuery = {
+  url?: string;
+  keyword?: string;
+  max: number;
+  /** ترتيب نتائج المورد */
+  sort?: 'recommended' | 'price_asc' | 'price_desc';
+  /** فلتر سريع على قائمة القسم قبل سحب التفاصيل (يوفّر التكلفة) */
+  accept?: (p: SupplierProduct) => boolean;
+  /** فلتر بعد سحب التفاصيل (مثل المقاسات المطلوبة) */
+  acceptDetailed?: (p: SupplierProduct) => boolean;
+};
+
+export type ImportResult = { items: SupplierProduct[]; scanned: number; matched: number };
 
 /**
  * واجهة المورد: أي مورد جديد (غير SHEIN) يضاف بتنفيذ هذه الدوال فقط،
@@ -23,8 +39,8 @@ export type SupplierProduct = {
 export interface SupplierAdapter {
   id: string;
   name: string;
-  /** سحب منتجات من رابط قسم أو كلمة بحث */
-  importFrom(query: { url?: string; keyword?: string; max: number }): Promise<SupplierProduct[]>;
+  /** سحب منتجات من رابط قسم مع فلاتر */
+  importFrom(query: ImportQuery): Promise<ImportResult>;
   /** فحص سعر وتوفر منتج واحد قبل الشراء */
   check(supplierUrl: string): Promise<Pick<SupplierProduct, 'cost' | 'in_stock'> | null>;
 }

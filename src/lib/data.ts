@@ -163,11 +163,11 @@ export async function upsertSupplierProducts(items: SupplierProduct[], category:
     for (const it of items) {
       const ex = m.products.find((p) => p.supplier === it.supplier && p.supplier_product_id === it.supplier_product_id);
       if (ex) Object.assign(ex, { cost: it.cost, in_stock: it.in_stock, images: it.images, sizes: it.sizes, ...(it.colors.some((c) => c.image) ? { colors: it.colors } : {}) });
-      else { const { title_ar, ...rest } = it; m.products.unshift({ id: crypto.randomUUID(), title_ar: title_ar ?? it.title_src, category, active: true, ...rest }); }
+      else { const { title_ar, meta: _m, ...rest } = it; m.products.unshift({ id: crypto.randomUUID(), title_ar: title_ar ?? it.title_src, category, active: true, ...rest }); }
     }
     return items.length;
   }
-  const rows = items.map((it) => ({ ...it, title_ar: it.title_ar ?? it.title_src, category, updated_at: new Date().toISOString() }));
+  const rows = items.map(({ meta: _m, ...it }) => ({ ...it, title_ar: it.title_ar ?? it.title_src, category, updated_at: new Date().toISOString() }));
   // لا نستبدل العنوان العربي أو القسم لمنتج موجود
   const existing = check(
     await sb().from('products').select('supplier_product_id').in('supplier_product_id', rows.map((r) => r.supplier_product_id)),

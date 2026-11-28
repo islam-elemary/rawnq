@@ -1,4 +1,4 @@
-import type { SupplierAdapter, SupplierProduct } from './types.ts';
+import type { ImportResult, SupplierAdapter, SupplierProduct } from './types.ts';
 
 /**
  * مورد SHEIN عبر أداة Apify: native_emblem/shein-product-scraper
@@ -74,13 +74,18 @@ function normalize(r: any): SupplierProduct | null {
     colors: colorsOf(r),
     sizes: availableSizes,
     in_stock: inStock,
+    meta: {
+      rating: r.rating != null ? num(r.rating) : undefined,
+      reviews: r.reviewsCount != null ? num(r.reviewsCount) : undefined,
+      discount: r.discountPercent != null ? num(r.discountPercent) : undefined,
+    },
   };
 }
 
 export const sheinApify: SupplierAdapter = {
   id: 'shein',
   name: 'SHEIN',
-  async importFrom({ url, keyword, max }) {
+  async importFrom({ url, keyword, max, sort, accept, acceptDetailed }): Promise<ImportResult> {
     if (!url) throw new Error('الصق رابط قسم من SHEIN');
     // روابط الأقسام العادية تنتهي بـ -c-رقم.html؛ صفحات "RecommendSelection" (‎-sc-‎) لا تقبلها الأداة،
     // فنستخرج رقم القسم (child_cat_id أو -c-) ونرسله كـ categoryIds مع رمز الدولة.
@@ -95,26 +100,39 @@ export const sheinApify: SupplierAdapter = {
         : null;
     if (!source) throw new Error('لم أجد رقم القسم في الرابط. افتح قسمًا فرعيًا (مثل الفساتين) وانسخ رابطه');
 
-    // 1) تصفّح القسم — الكلمة (إن وُجدت) تُستخدم كفلتر على العنوان
+    // 1) تصفّح القسم — نسحب عددًا أكبر عند وجود فلاتر لنجد ما يكفي بعد التصفية
+    const filtering = !!(accept || acceptDetailed);
+    const pool = filtering ? Math.min(Math.max(max * 4, 40), 400) : max;
     const listing = await runActor({
       ...source,
-      maxProductsPerTerm: max,
-      maxItems: max,
+      maxProductsPerTerm: pool,
+      maxItems: pool,
+      ...(sort === 'price_asc' ? { sort: '10' } : sort === 'price_desc' ? { sort: '11' } : {}),
       ...(keyword ? { searchTerms: [keyword] } : {}),
     });
     if (!listing.length) throw new Error(`أداة السحب لم ترجع منتجات لهذا القسم (رقم ${catId ?? '-'}${country ? '، الدولة ' + country : ''})`);
-    const urls = listing.map((r) => r.url).filter(Boolean).slice(0, max);
 
-    // 2) التفاصيل: المقاسات المتوفرة والصور الكاملة
-    const details = urls.length ? await runActor({ productUrls: urls, maxItems: urls.length }) : [];
-    const byId = new Map(details.map((d) => [String(d.id ?? ''), d]));
-    const out = listing
-      .map((r) => normalize(byId.get(String(r.id ?? '')) ?? r))
-      .filter((p): p is SupplierProduct => p !== null);
-    if (!out.length) {
+    const candidates = listing.map(normalize).filter((p): p is SupplierProduct => p !== null);
+    if (!candidates.length) {
       throw new Error(`رجعت ${listing.length} نتيجة لكن بصيغة غير متوقعة. الحقول: ${Object.keys(listing[0] ?? {}).slice(0, 15).join(', ')}`);
     }
-    return out;
+    // 2) فلترة سريعة قبل التفاصيل — ندفع تكلفة التفاصيل للمنتجات المطابقة فقط
+    const matched = candidates.filter((p) => !accept || accept(p));
+    const picked = matched.slice(0, filtering ? Math.min(matched.length, max * 2) : max);
+    if (!picked.length) return { items: [], scanned: candidates.length, matched: 0 };
+
+    // 3) التفاصيل: المقاسات المتوفرة والصور الكاملة
+    const urls = picked.map((p) => p.supplier_url).filter(Boolean);
+    const details = urls.length ? await runActor({ productUrls: urls, maxItems: urls.length }) : [];
+    const byId = new Map(details.map((d) => [String(d.id ?? ''), normalize(d)]));
+    const full = picked
+      .map((p) => {
+        const d = byId.get(p.supplier_product_id);
+        return d ? { ...d, meta: { ...p.meta, ...Object.fromEntries(Object.entries(d.meta ?? {}).filter(([, v]) => v != null)) } } : p;
+      })
+      .filter((p) => !acceptDetailed || acceptDetailed(p))
+      .slice(0, max);
+    return { items: full, scanned: candidates.length, matched: matched.length };
   },
   async check(supplierUrl) {
     const items = await runActor({ productUrls: [supplierUrl], maxItems: 1 });

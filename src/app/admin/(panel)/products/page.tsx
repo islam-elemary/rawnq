@@ -1,6 +1,8 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { getCategories, listAllProducts, updateProduct, upsertSupplierProducts } from '@/lib/data';
+import { getCategories, getSettings, listAllProducts, updateProduct, upsertSupplierProducts } from '@/lib/data';
+import { priceProduct } from '@/lib/pricing';
+import type { SupplierProduct } from '@/lib/suppliers/types';
 import { requireAdmin } from '@/lib/admin';
 import { formatEGP } from '@/lib/pricing';
 import { getSupplier, suppliers } from '@/lib/suppliers';
@@ -14,21 +16,58 @@ async function importProducts(fd: FormData) {
   'use server';
   await requireAdmin();
   const supplier = getSupplier(String(fd.get('supplier') || 'shein'));
-  const url = String(fd.get('url') ?? '').trim() || undefined;
-  const keyword = String(fd.get('keyword') ?? '').trim() || undefined;
-  const category = String(fd.get('category') || 'default');
+  const str = (k: string) => String(fd.get(k) ?? '').trim();
+  const numOr = (k: string) => (str(k) === '' ? undefined : Number(str(k)));
+  const url = str('url') || undefined;
+  const keyword = str('keyword') || undefined;
+  const category = str('category') || 'default';
   const max = Math.min(200, Math.max(1, Number(fd.get('max')) || 20));
+  const sort = (str('sort') || 'recommended') as 'recommended' | 'price_asc' | 'price_desc';
+  const minPrice = numOr('minPrice');
+  const maxPrice = numOr('maxPrice');
+  const minRating = numOr('minRating');
+  const minReviews = numOr('minReviews');
+  const minDiscount = numOr('minDiscount');
+  const exclude = str('exclude').split(/[,،]/).map((w) => w.trim().toLowerCase()).filter(Boolean);
+  const sizes = str('sizes').split(/[,،\s]+/).map((w) => w.trim().toUpperCase()).filter(Boolean);
+  const onlyNew = fd.get('onlyNew') === 'on';
+
   let msg: string;
   try {
-    if (!url && !keyword) throw new Error('اكتب رابط قسم أو كلمة بحث');
-    const items = await supplier.importFrom({ url, keyword, max });
+    if (!url) throw new Error('الصق رابط قسم من SHEIN');
+    const [settings, cats, existing] = await Promise.all([getSettings(), getCategories(), onlyNew ? listAllProducts() : Promise.resolve([])]);
+    const margin = (cats.find((c) => c.slug === category) ?? cats.find((c) => c.slug === 'default'))?.margin ?? 0.2;
+    const have = new Set(existing.map((p) => p.supplier_product_id));
+    const salePrice = (p: SupplierProduct) => priceProduct(p.cost, margin, settings).price;
+
+    const accept = (p: SupplierProduct) => {
+      if (onlyNew && have.has(p.supplier_product_id)) return false;
+      const price = salePrice(p);
+      if (price < settings.min_sale_price) return false;
+      if (minPrice != null && price < minPrice) return false;
+      if (maxPrice != null && price > maxPrice) return false;
+      if (minRating != null && (p.meta?.rating ?? 0) < minRating) return false;
+      if (minReviews != null && (p.meta?.reviews ?? 0) < minReviews) return false;
+      if (minDiscount != null && (p.meta?.discount ?? 0) < minDiscount) return false;
+      const t = p.title_src.toLowerCase();
+      if (exclude.some((w) => t.includes(w))) return false;
+      return p.in_stock;
+    };
+    const acceptDetailed = (p: SupplierProduct) =>
+      p.in_stock && (!sizes.length || p.sizes.some((sz) => sizes.includes(sz.toUpperCase())));
+
+    const r = await supplier.importFrom({ url, keyword, max, sort, accept, acceptDetailed });
+    if (!r.items.length) {
+      throw new Error(`فحصت ${r.scanned} منتج ولم يطابق الفلاتر أي منتج. وسّع نطاق السعر أو خفف الشروط`);
+    }
+    const items = r.items;
     const tr = await translateItems(items.map((i) => ({ title: i.title_src, colors: i.colors.map((c) => c.name) })));
     items.forEach((it, i) => {
       it.title_ar = tr[i].title;
       it.colors = it.colors.map((c, j) => ({ ...c, name: tr[i].colors[j] ?? c.name }));
     });
     const n = await upsertSupplierProducts(items, category);
-    msg = `تم استيراد/تحديث ${n} منتج${translationEnabled() ? ' مع الترجمة للعربية' : ' (بدون ترجمة: أضف ANTHROPIC_API_KEY)'}`;
+    msg = `فحصت ${r.scanned} منتج، طابق الفلاتر ${r.matched}، وتم استيراد ${n}${translationEnabled() ? ' مع الترجمة للعربية' : ' (بدون ترجمة: أضف ANTHROPIC_API_KEY)'}`;
   } catch (e: any) {
     msg = `خطأ: ${e?.message ?? 'غير معروف'}`;
   }
@@ -89,12 +128,45 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
             <select id="supplier" name="supplier" className="input">{Object.values(suppliers).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
           </div>
           <div className="field"><label htmlFor="url">رابط قسم من SHEIN</label><input id="url" name="url" className="input" dir="ltr" placeholder="https://..." /></div>
-          <div className="field"><label htmlFor="keyword">فلتر على اسم المنتج (اختياري)</label><input id="keyword" name="keyword" className="input" dir="ltr" placeholder="midi (اختياري)" /></div>
+          
           <div className="field"><label htmlFor="category">يُضاف إلى قسم</label>
             <select id="category" name="category" className="input">{cats.map((c) => <option key={c.slug} value={c.slug}>{c.name_ar}</option>)}</select>
           </div>
           <div className="field"><label htmlFor="max">عدد المنتجات</label><input id="max" name="max" type="number" min="1" max="200" defaultValue={20} className="input" dir="ltr" /></div>
         </div>
+        <details open style={{ background: '#f7f4ec', borderRadius: 12, padding: '12px 14px' }}>
+          <summary style={{ cursor: 'pointer', fontWeight: 600 }}>فلاتر الاستيراد (لاختيار منتجات محددة بدل العشوائية)</summary>
+          <div style={{ display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', marginTop: 12 }}>
+            <div className="field"><label htmlFor="minPrice">سعر البيع من (ج.م)</label><input id="minPrice" name="minPrice" type="number" min="0" className="input" dir="ltr" placeholder="مثال 300" /></div>
+            <div className="field"><label htmlFor="maxPrice">سعر البيع إلى (ج.م)</label><input id="maxPrice" name="maxPrice" type="number" min="0" className="input" dir="ltr" placeholder="مثال 1500" /></div>
+            <div className="field"><label htmlFor="sort">الترتيب عند المورد</label>
+              <select id="sort" name="sort" className="input" defaultValue="recommended">
+                <option value="recommended">الأكثر ترشيحًا</option>
+                <option value="price_asc">السعر: من الأقل للأعلى</option>
+                <option value="price_desc">السعر: من الأعلى للأقل</option>
+              </select>
+            </div>
+            <div className="field"><label htmlFor="minRating">أقل تقييم</label>
+              <select id="minRating" name="minRating" className="input" defaultValue="">
+                <option value="">أي تقييم</option>
+                <option value="4">4 نجوم فأكثر</option>
+                <option value="4.5">4.5 نجوم فأكثر</option>
+                <option value="4.8">4.8 نجوم فأكثر</option>
+              </select>
+            </div>
+            <div className="field"><label htmlFor="minReviews">أقل عدد تقييمات</label><input id="minReviews" name="minReviews" type="number" min="0" className="input" dir="ltr" placeholder="مثال 50" /></div>
+            <div className="field"><label htmlFor="minDiscount">أقل خصم عند المورد (%)</label><input id="minDiscount" name="minDiscount" type="number" min="0" max="95" className="input" dir="ltr" placeholder="مثال 20" /></div>
+            <div className="field"><label htmlFor="sizes">مقاسات مطلوبة (أي منها)</label><input id="sizes" name="sizes" className="input" dir="ltr" placeholder="M, L, XL" /></div>
+            <div className="field"><label htmlFor="keyword">كلمة في اسم المنتج (إنجليزي)</label><input id="keyword" name="keyword" className="input" dir="ltr" placeholder="midi" /></div>
+            <div className="field"><label htmlFor="exclude">كلمات مستبعدة (إنجليزي)</label><input id="exclude" name="exclude" className="input" dir="ltr" placeholder="sheer, bikini, lingerie" /></div>
+          </div>
+          <label style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 12, fontSize: 14 }}>
+            <input type="checkbox" name="onlyNew" defaultChecked /> منتجات جديدة فقط (تخطّي المنتجات المستوردة سابقًا لتوفير التكلفة)
+          </label>
+          <div className="muted" style={{ fontSize: 12, marginTop: 8 }}>
+            السعر هنا هو سعر البيع النهائي في متجرك بعد كل التكاليف والهامش. الفلاتر تُطبَّق قبل سحب التفاصيل، فلا تدفع إلا للمنتجات المطابقة.
+          </div>
+        </details>
         {m && <div className={m.startsWith('خطأ') ? 'error' : 'demo-banner'} role="status">{m}</div>}
         <button className="btn" style={{ alignSelf: 'flex-start' }}>ابدأ الاستيراد</button>
         <div className="muted" style={{ fontSize: 12 }}>المنتجات التي يقل سعر بيعها عن الحد الأدنى تُحفظ لكنها لا تظهر في المتجر.</div>
